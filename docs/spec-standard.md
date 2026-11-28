@@ -44,7 +44,7 @@ and the node silently leaves the graph. The gate reports that as
 | `index` | the graph root: a map, not a content home | `README.md` |
 | `goal-and-requirements` | what the environment must do, and where | `docs/requirements.md` |
 | `architecture-design` | how it works, why it is built this way, what is expected to run | `docs/system.md`, `docs/design.md`, `docs/execution-map.md`, this file |
-| `decision-log` | the dated record log — one file, one node | `DECISIONS.md` |
+| `decision-log` | one dated record of one decision; retired ones in its archive | `docs/decisions/` |
 | `working-list` | a list that is expected to empty itself | `docs/known-issues.md` |
 
 ## Lifecycle
@@ -57,26 +57,39 @@ and the node silently leaves the graph. The gate reports that as
 | `done` | the work it describes is finished |
 | `deprecated` | superseded or retired, kept as history |
 
-One word only. The qualifier goes in the body — for a record, a
-`- **Status note (date, DR-###):**` bullet; for a living doc, prose.
+One word only. The qualifier goes in the body — for a record, its opening
+sentence plus a link to whatever superseded it; for a living doc, prose.
 
-## The decision log's own contract
+## The decision records' own contract
 
-`DECISIONS.md` is one node holding many records, so its rules are separate:
+A decision is a node like any other, and lives in `docs/decisions/`:
 
-- **Shape.** `## DR-NNN | Title | Status | YYYY-MM-DD` (older records carry
-  `YYYY-MM`; the gate accepts both).
-- **Numbering.** Three digits, unique, **append-only** — a new record takes one
-  past the highest number in use, and a hole is never backfilled. A record that
-  is superseded keeps its number and gains a status word.
-- **Status vocabulary.** `Accepted`, `Accidental`, `Proposed`, `Resolved`,
-  `Withdrawn`. Everything the heading cannot hold ("applied", "see DR-041",
-  "merge rejected") goes in the body as a note, which is why the heading cell
-  may carry a parenthetical.
-- **Citations.** Every `DR-NNN` in any document in this tree must be a record in
-  the log. The log is the single source for the numbers; the docs are views.
-- **Records are not rewritten.** A record stays true to its own moment: a later
-  change adds a status note to it rather than editing its decision.
+- **Shape.** One record per file, `docs/decisions/dr-NNN-<slug>.md`, carrying
+  `id: dr-NNN`, `type: decision-log`, `decided: YYYY-MM-DD` (older records
+  `YYYY-MM`) and the ordinary `status`/`title`/`parent`. The body states
+  the decision: a reader should not need a second record to learn what is in
+  force.
+- **Numbering.** Three digits, unique, never backfilled. A number is an
+  identity, not an order — every document cites `DR-NNN`, and the filename
+  repeats the number so the directory sorts.
+- **Status.** The graph's own words, nothing extra: `active` in force,
+  `draft` proposed, `done` a finished one-off, `stale` in force but lagging
+  the tree, `deprecated` retired. The qualifier — "(applied)", "(risk
+  accepted)", "(merge rejected)" — belongs in the opening sentence of the body,
+  where it can be read without a parser.
+- **Retiring.** A record whose subject no longer exists moves to
+  `docs/decisions/archive/` with `status: deprecated`, keeps its number, and
+  names its successor in `references`. Old citations keep resolving; the
+  archive has [its own index](decisions/archive/README.md).
+- **Rewriting.** A record that is mostly overtaken is rewritten to say what holds
+  today, and its previous body is filed as `dr-NNN-<slug>-v1.md`
+  (`id: dr-NNN-v1`, `status: deprecated`, `references` the live record).
+  This is the one case where a record's text changes (DR-059): the old wording
+  survives as a node, so a citation of the *old* behaviour still has somewhere to
+  point, and the live file does not have to carry its own archaeology.
+- **Citations.** Every `DR-NNN` in any document in this tree must be a record —
+  live and archived numbers both count. The records are the single source for the
+  numbers; the other documents are views.
 
 ## Rules the gate adds on top of the vocabulary
 
@@ -123,9 +136,9 @@ and prints `path[:line]: [code] sentence` per finding. Codes:
 `status-missing`, `status-unknown`, `title-missing`, `parent-missing`,
 `parent-not-index`, `edge-unresolved`, `root-missing`, `opening-block-missing`,
 `doc-link-unresolved`, `doc-anchor-unresolved`, `section-cite-unresolved`,
-`log-missing`, `dr-format`, `dr-numbering`, `dr-status-unknown`,
-`dr-unresolved`, `inventory-missing`, `inventory-stale`, `doc-path-stale`,
-`snippet-header`.
+`log-missing`, `dr-numbering`, `dr-filename`, `dr-decided-missing`,
+`dr-archive`, `dr-unresolved`, `inventory-missing`, `inventory-stale`,
+`doc-path-stale`, `snippet-header`.
 
 What it deliberately does **not** decide: whether the chosen `type` is the right
 scope judgement, whether a `status` is honest, whether a record's prose still
@@ -162,6 +175,7 @@ node docs/spec-check.mjs some/dir   # a subtree, e.g. before a big move
 The frontmatter contract, the five types, the five statuses and the finding-code
 convention are adapted from the spec-graph standard in the owner's
 `agentcontainer` repository (see its `docs/spec-graph-standard.md` and
-`docs/spec-check.mjs`). What was dropped: module/submodule nesting, the vendored
-spec exemption, `covers`, task specs, and the archive rules — this tree has no
-module folders and no ThinkRail tooling (DR-042).
+`docs/spec-check.mjs`, whose decisions are split the same way). What was dropped:
+module/submodule nesting, the vendored spec exemption, `covers`, and task specs —
+this tree has no module folders and no ThinkRail tooling (DR-042). The archive
+rules came back with the split into one file per record (DR-059).

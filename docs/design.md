@@ -11,7 +11,7 @@ references: [goal, system, execution-map, decision-log]
 This document explains *why the system is built the way it is*: the design
 mechanisms, the constraints that shaped them, and the invariants that must
 not be broken. The full, dated decision log (context / decision /
-consequences per DR-###) lives in [../DECISIONS.md](../DECISIONS.md); this
+consequences per DR-###) lives in [decisions/](decisions/README.md); this
 document groups and summarizes it. *What* the system must do is in
 [requirements.md](requirements.md) (BRD); *how it works* is in
 [system.md](system.md) (SRD). Known documentation inconsistencies are tracked

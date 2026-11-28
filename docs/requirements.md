@@ -11,7 +11,7 @@ references: [system, design, known-issues]
 This document states *what* the dotfiles must achieve for their owner and
 *where* they must (and deliberately must not) work. *How* the system works is
 covered in [system.md](system.md) (SRD); *why it is built the way it is* is
-covered in [design.md](design.md) (TDD) and [../DECISIONS.md](../DECISIONS.md)
+covered in [design.md](design.md) (TDD) and [decisions/](decisions/README.md)
 (decision log). Known documentation inconsistencies are tracked in
 [known-issues.md](known-issues.md).
 
@@ -29,7 +29,7 @@ Android, cloud shells — with:
 
 The matrix below is the authoritative answer to "where does this run, and
 what does it deliberately not do there" (DR references point into
-`DECISIONS.md`). Every row runs the same `src-dotfiles.sh` → `profile.d/*`
+`docs/decisions/`). Every row runs the same `src-dotfiles.sh` → `profile.d/*`
 loop behind the `DOTFILES_SOURCED` idempotency guard (DR-027); the
 columns show what differs. Native Windows shells (Git Bash / MSYS2 /
 Cygwin, PowerShell) are **out of scope** — pruned in DR-038.

@@ -4,7 +4,7 @@
 // WHAT: walks the tree's Markdown, reads each document's frontmatter, and
 // reports every violation of docs/spec-standard.md a machine can decide — the
 // closed type/status vocabularies, required fields, id spelling and uniqueness,
-// the parent edge, the decision log's record shape/numbering/status, every
+// the parent edge, the decision records' numbering/dates/archive placement, every
 // DR-NNN citation, relative links and anchors, section citations, and the
 // component inventory against the files that actually exist.
 //
@@ -26,17 +26,15 @@ const TYPES = ['index', 'goal-and-requirements', 'architecture-design', 'decisio
 /** Lifecycle words; absence is drift, not a default. */
 const STATUSES = ['draft', 'active', 'stale', 'done', 'deprecated'];
 
-/** The decision log's own status vocabulary (heading cell 3). */
-const DR_STATUSES = ['Accepted', 'Accidental', 'Proposed', 'Resolved', 'Withdrawn'];
-
 /** Directories holding no repository prose. */
 const SKIP_DIRS = new Set(['.git', '.vscode', 'node_modules']);
 
 /** The one legal parent: the index is the graph root. */
 const ROOT_ID = 'index';
 
-/** The log is one file holding records; a node, not a shelf of nodes. */
-const LOG_FILE = 'DECISIONS.md';
+/** One record per file; retired records live in the archive beside them (DR-059). */
+const DECISIONS_DIR = 'docs/decisions';
+const DECISIONS_ARCHIVE = 'docs/decisions/archive';
 
 /** Trees whose every file must have a row in the inventory of docs/system.md. */
 const INVENTORY_DIRS = ['profile.d', 'shortcuts/tasks'];
@@ -164,14 +162,10 @@ function fencedLines(source) {
   return flags;
 }
 
-function decisionRecords(source) {
-  const records = [];
-  source.split('\n').forEach((line, index) => {
-    const match = /^## DR-(\d+) \| (.+) \| (.+) \| (\d{4}-\d{2}(?:-\d{2})?)$/.exec(line);
-    if (!match) return;
-    records.push({ number: match[1], status: match[3].split(/[ ,(]/)[0], line: index + 1 });
-  });
-  return records;
+/** A record id: dr-NNN, or dr-NNN-v1 for archived superseded text. */
+function recordId(id) {
+  const match = /^dr-(\d{3})(-v\d+)?$/.exec(id ?? '');
+  return match ? { number: match[1], version: match[2] } : undefined;
 }
 
 function main() {
@@ -232,7 +226,7 @@ function main() {
   }
   if (!nodes.some((node) => node.type === 'index')) report('README.md', 'root-missing', 'no node of type index — the graph has no root');
   // edges resolve after the whole tree is read: a doc may legitimately cite one
-  // that sorts later (DECISIONS.md comes before docs/*.md in walk order)
+  // that sorts later (records are one file each, so walk order says nothing)
   for (const edge of edges) {
     if (!byId.has(edge.target)) report(edge.from, 'edge-unresolved', edge.edge + ' names ' + edge.target + ', which is no node');
   }
@@ -310,41 +304,60 @@ function main() {
     });
   }
 
-  // --- the decision log --------------------------------------------------
-  const log = docs.find((doc) => doc.path === LOG_FILE);
-  const recordNumbers = new Set();
-  if (!log) {
-    report(LOG_FILE, 'log-missing', 'the decision log is part of the doc set');
-  } else {
-    const records = decisionRecords(log.source);
-    let previous = 0;
-    log.source.split('\n').forEach((line, index) => {
-      if (!line.startsWith('## DR-')) return;
-      if (!/^## DR-(\d{3}) \| (.+) \| (.+) \| (\d{4}-\d{2}(?:-\d{2})?)$/.test(line)) {
-        report(LOG_FILE + ':' + (index + 1), 'dr-format', 'records read: ## DR-NNN | Title | Status | YYYY-MM-DD (day optional in older records)');
+  // --- the decision records ---------------------------------------------
+  const isArchive = (rel) => rel.startsWith(DECISIONS_ARCHIVE + '/');
+  const inDecisions = (rel) => rel.startsWith(DECISIONS_DIR + '/');
+  const records = [];
+  for (const doc of docs) {
+    if (!inDecisions(doc.path)) continue;
+    const fm = readFrontmatter(doc.source);
+    const field = (name) => (fm.fields[name] ? unquote(fm.fields[name]) : undefined);
+    const parsed = recordId(field('id'));
+    if (!parsed) continue; // the index files in the folder are not records
+    records.push({
+      path: doc.path,
+      id: field('id'),
+      number: parsed.number,
+      version: parsed.version,
+      status: field('status'),
+      decided: field('decided'),
+      archived: isArchive(doc.path),
+    });
+  }
+  if (records.length === 0) report(DECISIONS_DIR, 'log-missing', 'no decision records — the numbers every doc cites have to live somewhere');
+  const claimed = new Map();
+  for (const record of records) {
+    const where = record.path;
+    if (!/^\d{4}-\d{2}(-\d{2})?$/.test(record.decided ?? '')) {
+      report(where, 'dr-decided-missing', 'no decided: YYYY-MM-DD (or YYYY-MM) — a record without a date is not a record');
+    }
+    const base = record.path.split('/').pop().replace(/\.md$/, '');
+    if (!base.startsWith('dr-' + record.number + '-')) {
+      report(where, 'dr-filename', 'the filename must lead with the number: dr-' + record.number + '-<slug>.md');
+    }
+    if (record.archived && record.status !== 'deprecated') {
+      report(where, 'dr-archive', 'a record in the archive is retired: status must be deprecated, is ' + record.status);
+    }
+    if (!record.archived && record.status === 'deprecated') {
+      report(where, 'dr-archive', 'a deprecated record belongs in ' + DECISIONS_ARCHIVE + '/');
+    }
+    if (record.version === undefined) {
+      const first = claimed.get(record.number);
+      if (first) report(where, 'dr-numbering', 'DR-' + record.number + ' is also claimed by ' + first);
+      else claimed.set(record.number, record.path);
+    } else if (!record.archived) {
+      report(where, 'dr-archive', 'a -v1 text is history: it belongs in ' + DECISIONS_ARCHIVE + '/');
+    }
+  }
+  const numbers = new Set(records.map((record) => record.number));
+  for (const doc of docs) {
+    doc.source.split('\n').forEach((line, index) => {
+      for (const match of line.matchAll(/DR-(\d{3})/g)) {
+        if (!numbers.has(match[1])) {
+          report(doc.path + ':' + (index + 1), 'dr-unresolved', 'DR-' + match[1] + ' is not a decision record under ' + DECISIONS_DIR + '/');
+        }
       }
     });
-    for (const record of records) {
-      const where = LOG_FILE + ':' + record.line;
-      if (recordNumbers.has(record.number)) report(where, 'dr-numbering', 'DR-' + record.number + ' is claimed twice');
-      recordNumbers.add(record.number);
-      const numeric = Number(record.number);
-      if (numeric <= previous) report(where, 'dr-numbering', 'DR-' + record.number + ' appears after a higher number — the log is append-only');
-      previous = numeric;
-      if (!DR_STATUSES.includes(record.status)) {
-        report(where, 'dr-status-unknown', 'status ' + record.status + ' is not one of: ' + DR_STATUSES.join(', '));
-      }
-    }
-    for (const doc of docs) {
-      doc.source.split('\n').forEach((line, index) => {
-        if (doc.path === LOG_FILE && line.startsWith('## DR-')) return;
-        for (const match of line.matchAll(/DR-(\d{3})/g)) {
-          if (!recordNumbers.has(match[1])) {
-            report(doc.path + ':' + (index + 1), 'dr-unresolved', 'DR-' + match[1] + ' is not a record in ' + LOG_FILE);
-          }
-        }
-      });
-    }
   }
 
   // --- the component inventory vs the tree -------------------------------

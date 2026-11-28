@@ -20,7 +20,7 @@ note is [the pool design](quadronegro-at-home-design.md).
 The audit read the three current scripts, the `~/unraid-at-home` repository
 history, the
 allocator and executors, the upkeep manifest and the dated records in
-[DECISIONS.md](../../DECISIONS.md). It also checked systemd source at
+[the decision records](../decisions/README.md). It also checked systemd source at
 `054ca239` (2026-11-21) and the local `jq` behaviour. The shell used for the
 audit is a minimal container: no `systemctl`, `podman`, `cryptsetup`,
 `udisksctl`, `infisical` or `tmux` is installed, so no claim here depends on

@@ -13,7 +13,7 @@ export MISE_MINIMUM_RELEASE_AGE
 
 # npm/pnpm read these case-insensitively; the lowercase spelling is the one
 # that survives both. pnpm counts minutes: 1440 = 1 day. npm/pnpm sit at 1 day
-# while mise stays 24h and uv 3 days (DECISIONS.md DR-005's status notes): a
+# while mise stays 24h and uv 3 days (docs/decisions/dr-005-*.md): a
 # consuming repo's gate pins have to reach what its other host already runs,
 # and a 3-day window refused a release under 2 days old.
 npm_config_min_release_age="1"

@@ -24,7 +24,7 @@ This file is an index, not a content home (DR-035).
 | [system.md](docs/system.md) | how it works: components, startup chains, the `profile.d/` contract (SRD) |
 | [design.md](docs/design.md) | why it is built this way, grouped by decision |
 | [execution-map.md](docs/execution-map.md) | what is expected to run, where, in what order, at what cost |
-| [DECISIONS.md](DECISIONS.md) | the dated decision log — the single source for every DR-### cite |
+| [docs/decisions/](docs/decisions/README.md) | the decision records — one file per `DR-###`, retired ones in `archive/` |
 | [known-issues.md](docs/known-issues.md) | documentation drift that is known and not yet fixed |
 | [spec-standard.md](docs/spec-standard.md) | the frontmatter contract over these files, and the gate that enforces it |
 | [research/overview.md](docs/research/overview.md) | prior-art research and reuse options for declarative upkeep (draft) |

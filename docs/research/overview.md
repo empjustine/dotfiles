@@ -19,7 +19,7 @@ The companion documents are [guards and steps](guards-and-steps.md),
 [files and volumes](files-and-volumes.md), and
 [the upkeep mapping](upkeep-mapping.md). The current system is described in
 [the systems reference](../system.md) and [the design](../design.md); the dated
-record log is [DECISIONS.md](../../DECISIONS.md).
+record log is [the decision records](../decisions/README.md).
 
 ## Scope
 

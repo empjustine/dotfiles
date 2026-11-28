@@ -11,7 +11,7 @@ references: [goal, design, execution-map, decision-log]
 This document describes *how the system works*: components, startup chains,
 runtime behavior per environment, and side effects. *What it must achieve and
 where* is in [requirements.md](requirements.md) (BRD); *why it is built this
-way* is in [design.md](design.md) (TDD) and [../DECISIONS.md](../DECISIONS.md).
+way* is in [design.md](design.md) (TDD) and [decisions/](decisions/README.md).
 Known documentation inconsistencies are tracked in
 [known-issues.md](known-issues.md).
 
