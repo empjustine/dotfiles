@@ -18,14 +18,13 @@ esac
 # native preexec/precmd hooks, so no bash-preexec is needed.
 atuin_bin=""
 mise_attempted=""
-# mise hook-env can expose a standalone atuin binary from an install dir
-# without creating a shim; those still live under the trusted mise root.
+# Each root once: the XDG-aware spelling is also the default when the
+# variable is unset. A mise install-tree binary (hook-env can expose
+# one without a shim) still lives under the trusted mise root below.
 # (N) keeps an unmatched install-tree glob from tripping zsh NOMATCH.
 for cand in \
 	"${XDG_DATA_HOME:-$HOME/.local/share}/mise/shims/atuin" \
-	"$HOME/.local/share/mise/shims/atuin" \
 	"${MISE_SYSTEM_DATA_DIR:-/usr/local/share/mise}/shims/atuin" \
-	/usr/local/share/mise/shims/atuin \
 	"${XDG_DATA_HOME:-$HOME/.local/share}"/mise/installs/atuin/*/atuin-*/atuin(N) \
 	"${MISE_SYSTEM_DATA_DIR:-/usr/local/share/mise}"/installs/atuin/*/atuin-*/atuin(N) \
 	/home/linuxbrew/.linuxbrew/bin/atuin \

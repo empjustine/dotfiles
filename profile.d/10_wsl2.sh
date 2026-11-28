@@ -28,14 +28,15 @@ if [ -n "$WSL_DISTRO_NAME" ]; then
 	# granularity, not per interactive shell (DR-038). boot_id in the name
 	# keeps a /tmp fallback from looking like this boot's stamp. The stamp
 	# subsumes the old standalone fstrim stamp: same lifetime.
-	# uid/gid once: these feed the stamp name and both privileged calls, and
-	# command substitution inside an argument makes the exit status opaque
-	# (shellcheck SC2312).
+	# uid names the stamp, so it is needed on every shell; gid is only
+	# used by the chown inside the branch, so it is resolved there. Both go
+	# through a variable because command substitution inside an argument
+	# makes the exit status opaque (shellcheck SC2312).
 	df_uid="$(id -u)"
-	df_gid="$(id -g)"
 	read -r df_boot_id </proc/sys/kernel/random/boot_id || df_boot_id=na
 	df_boot_stamp="${XDG_RUNTIME_DIR:-/tmp}/.dotfiles-wsl-${df_boot_id}-${df_uid}"
 	if [ ! -e "$df_boot_stamp" ]; then
+		df_gid="$(id -g)"
 		sudo mkdir -p -- "/run/user/$df_uid" "$XDG_RUNTIME_DIR"
 		sudo chown "$df_uid:$df_gid" -- "/run/user/$df_uid" "$XDG_RUNTIME_DIR"
 

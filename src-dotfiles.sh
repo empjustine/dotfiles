@@ -1,5 +1,5 @@
 #!/bin/sh
-# Unified dotfiles entrypoint: guard, run-guard helpers, then the profile.d/
+# Unified dotfiles entrypoint: guard, shared tool discovery, then the profile.d/
 # loop. The snippet contract is in docs/system.md §4, the expected execution
 # shapes and their costs are in docs/execution-map.md, and the documentation
 # contract itself is in docs/spec-standard.md.
@@ -36,85 +36,63 @@ fi
 # the guard must already be up when that inner source arrives.
 DOTFILES_SOURCED=1
 
-# --- run-guard (DR-043) ------------------------------------------------------
-# Work that must happen "every N shell startups or every X seconds" — never on
-# every shell — asks df_due before doing anything expensive; the first user is
-# the completion cache (40_completion.*, DR-041). State lives outside the shell
-# in $XDG_STATE_HOME, because counting has to survive across processes.
+# --- shared tool discovery (DR-016, DR-026, DR-058) --------------------------
+# Both completion snippets need the same answer to "where is this tool, and is
+# it allowlisted?" — in two different shells, and again at TAB time. The answer
+# lives here, once (DR-058). An arbitrary $PATH lookup is never trusted (DR-016),
+# so a snippet that probes for these helpers with `command -v` is only
+# re-verifying what this file already guarantees.
 #
-#   df_startup                 count this shell once (interactive callers only)
-#   df_due NAME [runs] [secs]  0 = due now, 1 = not due (0 disables a leg)
-#   df_stamp NAME              record that NAME ran
+#   _dotfiles_mise            print the allowlisted mise binary, or fail
+#   _dotfiles_tool NAME       print the allowlisted NAME binary, or fail
 #
-# Defaults: DOTFILES_RUN_EVERY=50 startups, DOTFILES_RUN_AGE=86400 seconds;
-# both are overridable per call site and from the environment.
-
-DF_STATE="${XDG_STATE_HOME:-$HOME/.local/state}/dotfiles"
-
-# Current time without forking where the shell can do it: zsh needs the
-# datetime module, bash >= 4.2 has %(%s)T. Only dash (the /etc/profile.d case,
-# which never calls the guard) pays for a date(1) fork.
-df_now() {
-	if [ -n "$ZSH_VERSION" ]; then
-		zmodload zsh/datetime 2>/dev/null || :
-		# shellcheck disable=SC3028  # zsh: EPOCHSECONDS from zsh/datetime
-		DF_NOW="${EPOCHSECONDS:-0}"
-	elif [ -n "$BASH_VERSION" ]; then
-		# shellcheck disable=SC3045  # bash: printf -v is a builtin, no fork
-		printf -v DF_NOW '%(%s)T' -1
-	else
-		DF_NOW=$(date +%s 2>/dev/null || echo 0)
-	fi
+# Neither keeps state: every caller reads the result through command
+# substitution, and the loop variables are unset on the way out. The two
+# functions themselves stay defined, unlike every snippet scratch variable:
+# _df_lazy_comp calls _dotfiles_tool on the TAB that needs it, long after
+# startup, and the shim gate below is what makes that call answerable.
+#
+# Each root is named once, in the XDG-aware spelling that is also the default
+# when the variable is unset: "$HOME/.local/share" and
+# "${XDG_DATA_HOME:-$HOME/.local/share}" are the same directory, and mise
+# honours the variable itself, so there is no older location to fall back to.
+_dotfiles_mise() {
+	for _df_mise_cand in \
+		"$HOME/.local/bin/mise" \
+		"${XDG_DATA_HOME:-$HOME/.local/share}/mise/bin/mise" \
+		/home/linuxbrew/.linuxbrew/bin/mise \
+		/usr/bin/mise; do
+		if [ -x "$_df_mise_cand" ]; then
+			printf '%s' "$_df_mise_cand"
+			unset _df_mise_cand
+			return 0
+		fi
+	done
+	unset _df_mise_cand
+	return 1
 }
 
-df_startup() {
-	[ -n "$DF_STARTUP" ] && return 0
-	_df_seen=0
-	if [ -r "$DF_STATE/startups" ]; then
-		read -r _df_seen <"$DF_STATE/startups" || :
-	fi
-	case "$_df_seen" in
-		'' | *[!0-9]*) _df_seen=0 ;;
-		*) : ;;
-	esac
-	DF_STARTUP=$((_df_seen + 1))
-	[ -d "$DF_STATE" ] || mkdir -p -- "$DF_STATE"
-	printf '%s\n' "$DF_STARTUP" >"$DF_STATE/startups"
-	unset _df_seen
-}
-
-df_due() {
-	_df_runs="${2:-${DOTFILES_RUN_EVERY:-50}}"
-	_df_secs="${3:-${DOTFILES_RUN_AGE:-86400}}"
-	_df_file="$DF_STATE/stamps/$1"
-	if [ ! -e "$_df_file" ]; then
-		unset _df_runs _df_secs _df_file
+_dotfiles_tool() {
+	for _df_tool_cand in \
+		"${XDG_DATA_HOME:-$HOME/.local/share}/mise/shims/$1" \
+		"${MISE_SYSTEM_DATA_DIR:-/usr/local/share/mise}/shims/$1" \
+		/home/linuxbrew/.linuxbrew/bin/$1 \
+		/usr/bin/$1; do
+		[ -x "$_df_tool_cand" ] || continue
+		# A mise shim only works while the mise binary itself is resolvable. If
+		# it is not, selecting the shim would run a broken binary and shadow the
+		# later candidates (DR-026, DR-034). The probe is the allowlist above, so
+		# this costs a fork only on a host where mise is not on $PATH yet.
+		case "$_df_tool_cand" in
+			*/mise/shims/*) { command -v mise >/dev/null 2>&1 || _dotfiles_mise >/dev/null; } || continue ;;
+			*) : ;;
+		esac
+		printf '%s' "$_df_tool_cand"
+		unset _df_tool_cand
 		return 0
-	fi
-	_df_seen=0
-	_df_at=0
-	read -r _df_seen _df_at <"$_df_file" 2>/dev/null || :
-	case "$_df_seen" in '' | *[!0-9]*) _df_seen=0 ;; *) : ;; esac
-	case "$_df_at" in '' | *[!0-9]*) _df_at=0 ;; *) : ;; esac
-	_df_go=1
-	if [ "$_df_runs" -gt 0 ] && [ "${DF_STARTUP:-0}" -gt 0 ] \
-		&& [ $((DF_STARTUP - _df_seen)) -ge "$_df_runs" ]; then
-		_df_go=0
-	fi
-	if [ "$_df_go" = 1 ] && [ "$_df_secs" -gt 0 ]; then
-		df_now
-		[ $((DF_NOW - _df_at)) -ge "$_df_secs" ] && _df_go=0
-	fi
-	unset _df_runs _df_secs _df_file _df_seen _df_at DF_NOW
-	return "$_df_go"
-}
-
-df_stamp() {
-	[ -n "${DF_STARTUP:-}" ] || df_startup
-	df_now
-	mkdir -p -- "$DF_STATE/stamps"
-	printf '%s %s\n' "${DF_STARTUP:-0}" "${DF_NOW:-0}" >"$DF_STATE/stamps/$1"
-	unset DF_NOW
+	done
+	unset _df_tool_cand
+	return 1
 }
 
 _src_one() {

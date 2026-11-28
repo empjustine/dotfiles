@@ -22,7 +22,7 @@ $PROFILE / ~/.bash_profile / ~/.bashrc / ~/.zprofile / ~/.zshrc
         │  (each is a copy of src-dotfiles.sh)
         ▼
 src-dotfiles.sh ── DOTFILES_SOURCED re-entrancy guard (DR-027)
-        │  sources lib/dotfiles.sh (run-guard helpers, DR-043)
+        │  defines the tool-discovery helpers (DR-058)
         ▼  loop over ${DOTFILES:-$HOME/dotfiles}/profile.d/* in glob order
            *.sh   POSIX, every shell (zsh: wrapped in `emulate -L ksh`)
            *.bash bash-only    (guarded on $BASH_VERSION)
@@ -33,11 +33,11 @@ src-dotfiles.sh ── DOTFILES_SOURCED re-entrancy guard (DR-027)
 
 | file | role |
 |---|---|
-| `src-dotfiles.sh` | unified POSIX entrypoint and the whole implementation of the run-guard (`df_startup` / `df_due` / `df_stamp`, DR-043): re-entrancy guard, helpers, `profile.d/` loop. Copied verbatim to the rc targets by `deploy.sh`, so it stays self-contained |
+| `src-dotfiles.sh` | unified POSIX entrypoint: re-entrancy guard, the two tool-discovery helpers (`_dotfiles_mise`, `_dotfiles_tool` — the one allowlist probe the completion snippets and the TAB-time stub share, DR-058), and the `profile.d/` loop. Copied verbatim to the rc targets by `deploy.sh`, so it stays self-contained |
 | `profile.d/10_env.sh` | environment switches that are neither policy nor PATH: `ANDROID_HOME`, `NPM_CONFIG_FUND`, `PIP_DISABLE_PIP_VERSION_CHECK`, `PYTHONDONTWRITEBYTECODE`, `RUFF_CACHE_DIR`, `UV_INIT_BARE` (DR-038 split) |
 | `profile.d/10_wsl2.sh` | WSL2 plumbing: `XDG_RUNTIME_DIR` normalization, then (interactive, one per-boot stamp) tmpfs ownership, `fstrim /`, shared-root propagation, cross-distro bind mount, gnome-keyring (DR-007, DR-038) |
 | `profile.d/20_core.bash` | sources the distro/cloud/system bashrc (`/etc/bashrc`, `/etc/bash.bashrc`, Termux profile, Google/Oracle cloud bashrc) (DR-020) |
-| `profile.d/40_completion.{bash,zsh}` | tab completion: bash-completion framework / `compinit`, brew shellenv, mise activate, uv/uvx, kubectl — identical allowlist cascade + mise-shim trust gate in both (DR-021, DR-026, DR-038) |
+| `profile.d/40_completion.{bash,zsh}` | tab completion: bash-completion framework / `compinit`, brew shellenv, mise activate, uv/uvx/kubectl generated on demand — tool resolution comes from the entrypoint's helpers, not from a per-file cascade (DR-021, DR-026, DR-058) |
 | `profile.d/60_kubeconfig.sh` | dynamic `KUBECONFIG` from `~/.kube/config.d` (DR-032) |
 | `profile.d/70_history.{bash,zsh}` | atuin history hooks: allowlisted discovery (shims and install trees), `--version` smoke test, `atuin init <shell>` (DR-016, DR-026, DR-050) |
 | `profile.d/70_history.sh` | REPL history relocation into `$XDG_STATE_HOME` + legacy-file fold (DR-003, DR-038) |
@@ -159,20 +159,21 @@ Per-environment behavior:
   preexec backend (ble.sh, external bash-preexec) is present — the
   dotfiles source nothing, so the bundled copy is the only backend
   (DR-025, DR-037). Invoked as `atuin init <shell> --disable-up-arrow`.
-- **Completions** (`40_completion.bash`, `40_completion.zsh`): same
-  allowlist cascade and the same mise-shim trust gate in both files
-  (byte-identical block, DR-038); bash-completion framework / `compinit` +
-  brew shellenv (the framework file is probed with `-r` — distros install
-  it non-executable); `mise activate <shell>` (eager: it is a hook).
-  uv/uvx/kubectl completions are **generated into a cache and loaded
-  lazily** (DR-041): zsh writes `#compdef` files into
-  `$XDG_DATA_HOME/zsh/site-functions/` and lets `compinit` autoload them on
-  the first TAB; bash writes blobs into
-  `$XDG_CACHE_HOME/dotfiles/completions/` and registers a self-replacing
-  `complete -F _df_lazy_comp` stub. Both refresh behind the run-guard
-  (DR-043) or when a tool binary is newer than its blob — see
+- **Completions** (`40_completion.bash`, `40_completion.zsh`): tool
+  resolution is `_dotfiles_mise` / `_dotfiles_tool` from the entrypoint, in
+  both shells (DR-058); bash-completion framework / `compinit` + brew shellenv
+  (the framework file is probed with `-r` — distros install it
+  non-executable); `mise activate <shell>` (eager: it is a hook).
+  uv/uvx/kubectl completions are **generated on demand into the runtime
+  directory** (DR-041, DR-058), so a shell start generates nothing: bash
+  registers a self-replacing `complete -F _df_lazy_comp` stub and generates
+  the blob on the TAB that needs it, while zsh writes `#compdef` files into
+  `$XDG_RUNTIME_DIR/dotfiles/completions/` (first in `$fpath`) and lets
+  `compinit` autoload them on the first TAB — compinit scans `$fpath` at
+  startup, so zsh writes only what is missing or older than its tool.
+  `DOTFILES_COMPLETION_DIR` pins a persistent directory instead. See
   [execution-map.md](execution-map.md) §5.1 (DR-021, DR-026, DR-034).
-- **KUBECONFIG** (`60_containers.sh`): if `~/.kube/config.d` exists *and
+- **KUBECONFIG** (`60_kubeconfig.sh`): if `~/.kube/config.d` exists *and
   contains files*, `KUBECONFIG` is the list of its files joined with `:`;
   an empty or missing directory leaves an inherited KUBECONFIG untouched
   (DR-032, DR-034, DR-038).
@@ -192,9 +193,8 @@ Per-environment behavior:
 |---|---|---|
 | `~/storage/shared/Documents/markor/ip.json` | `shortcuts/tasks/ip.sh` (Termux:Widget background task — no shell startup writes it) | external Android app (Markor) |
 | `$XDG_RUNTIME_DIR/.dotfiles-wsl-<boot_id>-$(id -u)` | `10_wsl2.sh` | once-per-boot gate for the whole privileged WSL2 block (tmpfs, gone on reboot) |
-| `$XDG_CACHE_HOME/dotfiles/completions/{uv,uvx,kubectl}.bash` | `40_completion.bash` | lazily sourced by `_df_lazy_comp` on the first TAB (DR-041) |
-| `$XDG_DATA_HOME/zsh/site-functions/_{uv,uvx,kubectl}` | `40_completion.zsh` | `compinit` autoloads them on first completion (DR-041) |
-| `$XDG_STATE_HOME/dotfiles/startups` + `stamps/<name>` | `lib/dotfiles.sh` (`df_startup`/`df_stamp`) | the run-guard: "every N startups or every X seconds" (DR-043) |
+| `$XDG_RUNTIME_DIR/dotfiles/completions/{uv,uvx,kubectl}.bash` | `40_completion.bash`, on the first TAB | lazily sourced by `_df_lazy_comp`; regenerated when the tool binary is newer (DR-041, DR-058) |
+| `$XDG_RUNTIME_DIR/dotfiles/completions/_{uv,uvx,kubectl}` | `40_completion.zsh`, when missing or stale | `compinit` autoloads them on first completion (DR-041, DR-058) |
 | `/mnt/wsl/$WSL_DISTRO_NAME` | `10_wsl2.sh` | other WSL2 distros (direct FS access) |
 | `$XDG_STATE_HOME/{duckdb,node_repl,sqlite}_history` | `70_history.sh` | the respective REPLs |
 | `~/.termux/boot`, `~/.termux/widget/dynamic_shortcuts`, `~/bin` | `deploy.sh` (Termux, empty dirs) | Termux:Widget / Termux:Boot |

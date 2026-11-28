@@ -1,9 +1,15 @@
 #!/bin/sh
-# tmux-profiles — start, stop, attach/run commands on, and prune the two persistent tmux servers (DR-046, DR-047, DR-048, DR-049).
+# tmux-profiles — start, stop, attach/run commands on, and prune the two
+# persistent tmux servers (DR-046, DR-047, DR-048, DR-049).
 #
 # Gate: none — this is a command, not a sourced snippet; no shell-startup cost.
 # Touches: systemd user units where a user bus exists, tmux sockets otherwise;
 # on upkeep, old job windows on bgtmux and logs under $XDG_STATE_HOME/bgterm.
+#
+# One profile is one triple (socket, session, unit): load_profile resolves it
+# once into SOCKET/SESSION/UNIT/PROFILE, and every action reads those instead of
+# re-deriving them. That matters because bin/bgtmux and bin/fgtmux call this on
+# every invocation, including the "bgtmux list-windows" completion path.
 
 set -u
 
@@ -25,89 +31,76 @@ usage() {
 	printf 'usage: tmux-profiles {start|stop|status|fg|bg|upkeep|service|warn-linger} [fg|bg|all]\n' >&2
 }
 
+# Resolve one profile into SOCKET/SESSION/UNIT. An unknown name fails here,
+# once, instead of at the first use.
+load_profile() {
+	PROFILE=$1
+	case $PROFILE in
+		fg) SOCKET=$FG_SOCKET SESSION=$FG_SESSION UNIT=$FG_UNIT ;;
+		bg) SOCKET=$BG_SOCKET SESSION=$BG_SESSION UNIT=$BG_UNIT ;;
+		*) return 1 ;;
+	esac
+}
+
+# Is there a user systemd bus to own the servers? Two forks, so the answer is
+# cached in SYSTEMD for the rest of the run: `start|stop|status all` would
+# otherwise ask the same question twice.
 has_systemd() {
-	command -v systemctl >/dev/null 2>&1 || return 1
-	systemctl --user is-active default.target >/dev/null 2>&1
-}
-
-warn_linger() {
-	command -v loginctl >/dev/null 2>&1 || return 0
-	user=$(id -un) || return 0
-	linger=$(loginctl show-user "$user" -p Linger 2>/dev/null || :)
-	case ${linger##*=} in
-		yes | '') return 0 ;;
-		no)
-			printf 'warning: lingering is off — tmux servers die at logout (loginctl enable-linger %s)\n' "$user" >&2
-			;;
-		*) : ;;
+	case ${SYSTEMD:-} in
+		1) return 0 ;;
+		0) return 1 ;;
 	esac
+	SYSTEMD=0
+	if command -v systemctl >/dev/null 2>&1 &&
+		systemctl --user is-active default.target >/dev/null 2>&1; then
+		SYSTEMD=1
+		return 0
+	fi
+	return 1
 }
 
-socket_for() {
-	case $1 in
-		fg) printf '%s\n' "$FG_SOCKET" ;;
-		bg) printf '%s\n' "$BG_SOCKET" ;;
-		*) return 1 ;;
-	esac
+has_session() {
+	tmux -L "$SOCKET" has-session -t "$SESSION" 2>/dev/null
 }
 
-session_for() {
-	case $1 in
-		fg) printf '%s\n' "$FG_SESSION" ;;
-		bg) printf '%s\n' "$BG_SESSION" ;;
-		*) return 1 ;;
-	esac
-}
-
-unit_for() {
-	case $1 in
-		fg) printf '%s\n' "$FG_UNIT" ;;
-		bg) printf '%s\n' "$BG_UNIT" ;;
-		*) return 1 ;;
+# Create the profile session if it is missing. bgtmux gets a keepalive window so
+# the server always has something to run between jobs (DR-047).
+ensure_session() {
+	has_session && return 0
+	case $PROFILE in
+		bg) tmux -f "$TMUX_CONF" -L "$SOCKET" new-session -d -s "$SESSION" -n keepalive /usr/bin/sleep infinity ;;
+		*) tmux -f "$TMUX_CONF" -L "$SOCKET" new-session -d -s "$SESSION" ;;
 	esac
 }
 
 start_one() {
-	profile=$1
-	socket=$(socket_for "$profile") || return 1
-	session=$(session_for "$profile") || return 1
+	load_profile "$1" || return 1
 	if has_systemd; then
-		unit=$(unit_for "$profile") || return 1
-		systemctl --user start "$unit"
+		systemctl --user start "$UNIT"
 		return
 	fi
-	tmux -L "$socket" has-session -t "$session" 2>/dev/null && return 0
-	if [ "$profile" = bg ]; then
-		tmux -f "$TMUX_CONF" -L "$socket" new-session -d -s "$session" -n keepalive /usr/bin/sleep infinity
-	else
-		tmux -f "$TMUX_CONF" -L "$socket" new-session -d -s "$session"
-	fi
+	ensure_session
 }
 
 stop_one() {
-	profile=$1
+	load_profile "$1" || return 1
 	if has_systemd; then
-		unit=$(unit_for "$profile") || return 1
-		systemctl --user stop "$unit"
+		systemctl --user stop "$UNIT"
 	else
-		socket=$(socket_for "$profile") || return 1
-		tmux -L "$socket" kill-server 2>/dev/null || :
+		tmux -L "$SOCKET" kill-server 2>/dev/null || :
 	fi
 }
 
 status_one() {
-	profile=$1
-	socket=$(socket_for "$profile") || return 1
-	session=$(session_for "$profile") || return 1
+	load_profile "$1" || return 1
 	if has_systemd; then
-		unit=$(unit_for "$profile") || return 1
-		state=$(systemctl --user is-active "$unit" 2>/dev/null || :)
-		printf '%s: %s\n' "$unit" "$state"
+		state=$(systemctl --user is-active "$UNIT" 2>/dev/null || :)
+		printf '%s: %s\n' "$UNIT" "$state"
 	fi
-	if tmux -L "$socket" has-session -t "$session" 2>/dev/null; then
-		tmux -L "$socket" list-sessions -F '#{session_name}: #{session_windows} windows'
+	if has_session; then
+		tmux -L "$SOCKET" list-sessions -F '#{session_name}: #{session_windows} windows'
 	else
-		printf '%s: no tmux server\n' "$socket"
+		printf '%s: no tmux server\n' "$SOCKET"
 	fi
 }
 
@@ -131,64 +124,66 @@ upkeep() {
 	find "$LOG_DIR" -type d -empty -mtime +7 -delete
 }
 
-# No argv or leading attach flags attach to the profile session. Any other
-# first word is a tmux command (for example "source-file ...") and goes to the
-# same socket directly, so wrappers behave like "tmux -L <socket> <command>".
+# Warn only where it can bite: attaching is what leaves a server behind at
+# logout. Passing a tmux command through does not.
+warn_linger() {
+	command -v loginctl >/dev/null 2>&1 || return 0
+	user=$(id -un) || return 0
+	linger=$(loginctl show-user "$user" -p Linger 2>/dev/null || :)
+	case ${linger##*=} in
+		no)
+			printf 'warning: lingering is off — tmux servers die at logout (loginctl enable-linger %s)\n' "$user" >&2
+			;;
+		*) : ;;
+	esac
+}
+
+# No argv or leading attach flags attach to the profile session. Any other first
+# word is a tmux command (for example "source-file ...") and goes to the same
+# socket directly, so the wrappers behave like "tmux -L <socket> <command>".
 use_profile() {
-	profile=$1
+	load_profile "$1" || return 1
 	shift
-	socket=$(socket_for "$profile") || return 1
 	case ${1:-} in
 		'')
-			session=$(session_for "$profile") || return 1
-			start_one "$profile" || return 1
-			exec tmux -L "$socket" attach -t "$session"
+			warn_linger
+			start_one "$PROFILE" || return 1
+			exec tmux -L "$SOCKET" attach -t "$SESSION"
 			;;
 		--)
 			shift
 			if [ $# -eq 0 ]; then
-				use_profile "$profile"
+				use_profile "$PROFILE"
 				return
 			fi
-			exec tmux -L "$socket" "$@"
+			exec tmux -L "$SOCKET" "$@"
 			;;
 		-*)
-			session=$(session_for "$profile") || return 1
-			start_one "$profile" || return 1
-			exec tmux -L "$socket" attach -t "$session" "$@"
+			warn_linger
+			start_one "$PROFILE" || return 1
+			exec tmux -L "$SOCKET" attach -t "$SESSION" "$@"
 			;;
-		*)
-			exec tmux -L "$socket" "$@"
-			;;
+		*) exec tmux -L "$SOCKET" "$@" ;;
 	esac
 }
 
 service_one() {
-	profile=$1
-	socket=$(socket_for "$profile") || return 1
-	session=$(session_for "$profile") || return 1
-	if ! tmux -L "$socket" has-session -t "$session" 2>/dev/null; then
-		if [ "$profile" = bg ]; then
-			tmux -f "$TMUX_CONF" -L "$socket" new-session -d -s "$session" -n keepalive /usr/bin/sleep infinity || return 1
-		else
-			tmux -f "$TMUX_CONF" -L "$socket" new-session -d -s "$session" || return 1
-		fi
-	fi
+	load_profile "$1" || return 1
+	ensure_session || return 1
 	# systemd tracks this loop, not the daemonised server: a dead server or
 	# session fails the loop, and Restart=on-failure recreates both (DR-047).
-	while tmux -L "$socket" has-session -t "$session" 2>/dev/null; do
+	while has_session; do
 		sleep 5
 	done
-	printf '%s: tmux session %s on %s ended\n' "$profile" "$session" "$socket" >&2
+	printf '%s: tmux session %s on %s ended\n' "$PROFILE" "$SESSION" "$SOCKET" >&2
 	return 1
 }
 
 for_profile() {
 	action=$1
 	case ${2:-all} in
-		fg) set -- fg ;;
-		bg) set -- bg ;;
 		all) set -- fg bg ;;
+		fg | bg) : ;;
 		*)
 			usage
 			return 2
@@ -212,14 +207,7 @@ action=$1
 shift
 case $action in
 	start | stop | status) for_profile "$action" "${1:-all}" ;;
-	fg)
-		warn_linger
-		use_profile fg "$@"
-		;;
-	bg)
-		warn_linger
-		use_profile bg "$@"
-		;;
+	fg | bg) use_profile "$action" "$@" ;;
 	upkeep) upkeep ;;
 	service)
 		case ${1:-} in

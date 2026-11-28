@@ -96,7 +96,7 @@ default tooling path and default sourcing and add nothing on top.
 - atuin/kubectl hooks and completions only fire if the binary happens to sit
   in an allowlisted location (mise shims, brew, `/usr/bin`) — the cloud's
   own placements are intentionally not probed.
-- `10_wsl2.sh` is inert; `60_containers.sh` still applies if
+- `10_wsl2.sh` is inert; `60_kubeconfig.sh` still applies if
   `~/.kube/config.d` exists (rare); `70_moratorium.sh` applies as anywhere.
 - both shells are ephemeral VMs: anything outside `$HOME` is lost when the
   session ends; re-run `deploy.sh` after the provider resets the image.
@@ -134,12 +134,13 @@ default tooling path and default sourcing and add nothing on top.
   (`shortcuts/tasks/sshd.sh`, `shortcuts/tasks/ip.sh`) into
   `~/.shortcuts/tasks/` (DR-036).
 - **REQ-8 Throttled maintenance.** Work that mutates world state but is not
-  needed on every shell runs at most "every N startups or every X seconds",
-  configurable via `DOTFILES_RUN_EVERY` and `DOTFILES_RUN_AGE`, and privileged
-  WSL2 steps run once per boot. The guard is built into `src-dotfiles.sh`
-  (DR-043);
-  in-shell state (hooks, completions, PATH, env vars) is exempt and must run on
-  every shell, per NFR-7 (DR-041).
+  needed on every shell runs at most once per unit that makes sense for it:
+  the privileged WSL2 steps run once per boot, keyed by
+  `/proc/sys/kernel/random/boot_id` (DR-038). There is no general "every N
+  startups" guard — DR-043's counter had the completion cache as its only
+  consumer, and that cache is now invalidated by tool mtime (DR-058). In-shell
+  state (hooks, completions, PATH, env vars) runs on every shell, per NFR-7
+  (DR-041).
 - **REQ-9 Persistent tmux profiles.** Two versioned servers — `fgtmux`
   (interactive) and `bgtmux` (maintenance) — are owned by systemd user
   units, started under lingering at boot and pruned daily by
@@ -185,12 +186,13 @@ default tooling path and default sourcing and add nothing on top.
 - **NFR-7 Startup budget.** Interactive startup stays cheap: no unbounded
   per-shell spawning, no repeated privileged work. Only in-shell state
   (completions, hooks, PATH, env vars) may run on every shell; work that
-  mutates world state is pre-checked, stamp-gated or throttled by the
-  run-guard — "every N startups or every X seconds", with N and X
-  configurable (DR-038, DR-043). Budget held as of 2026-11-18: an interactive
-  bash start is ~51 ms (was ~110 ms) and an interactive zsh start ~83 ms (was
-  ~196 ms); the periodic cache refresh costs one slower start in every 50.
-  Completions must still work on the first TAB (DR-041).
+  mutates world state is pre-checked or stamp-gated by the snippet that owns
+  it — the WSL2 per-boot block is the only one left (DR-038, DR-058). Budget
+  held as of 2026-11-18: an interactive bash start is ~51 ms (was ~110 ms) and
+  an interactive zsh start ~83 ms (was ~196 ms). The completion leg no longer
+  runs at start at all: −2.5 ms of shell start, plus a one-off ~25 ms on the
+  first `uv` TAB after a login (2026-11-28, DR-058). Completions must still
+  work on the first TAB (DR-041).
 
 ## 5. Non-goals
 
@@ -206,10 +208,10 @@ default tooling path and default sourcing and add nothing on top.
 ## 6. Accepted risks
 
 - **DR-008 (PII, identifiers).** A Steam Deck volume UUID is tracked in
-  `80_path.sh`, and an OCI user OCID is hardcoded in `60_containers.sh` —
-  the latter currently commented out (DR-008 status note). They are
-  identifiers, not credentials; disclosure risk is accepted for stable,
-  explicit config paths.
+  `80_path.sh`. The OCI user OCID that DR-008 also named left with the
+  `60_containers.sh` block it lived in, which is now `60_kubeconfig.sh` and
+  holds no identifiers (DR-008 status note). The UUID is an identifier, not a
+  credential; disclosure risk is accepted for a stable, explicit config path.
 - **DR-009 (LAN IP export).** Writing every visited host's LAN IPs into a
   shared Android Documents folder is accepted: on-device apps can already
   read the device's IPs via OS APIs, and the data is LAN-local, not

@@ -265,11 +265,13 @@ KUBECONFIG separator.
   interactive-search view; Atuin owns that edit, so user comments survive.
   `bin/` and `profile.d/` stay in the checkout.
 - Snippet scratch variables are unset/removed on scope exit (DR-019, DR-034).
-- Work that mutates *world* state (mounts, fstrim, keyring, history merge,
-  generated completion blobs) is pre-checked, stamp-gated or throttled via
-  `df_due`; only in-shell state runs on every shell (DR-038, DR-043).
-- `lib/dotfiles.sh` stays POSIX/dash-clean like every other `.sh` file, and
-  every caller of it guards on the helper existing (DR-043).
+- Work that mutates *world* state (mounts, fstrim, keyring, history merge) is
+  pre-checked or stamp-gated by the snippet that owns it — the WSL2 per-boot
+  stamp is the only one left; generated completion blobs are in-shell state and
+  are invalidated by the tool binary, not by a clock (DR-038, DR-058).
+- The entrypoint's helpers stay POSIX/dash-clean like every other `.sh` file,
+  and they are the only implementation: a snippet calls `_dotfiles_mise` /
+  `_dotfiles_tool` instead of probing again (DR-043, DR-058).
 - Every Markdown file here is a node with frontmatter, and `./lint.sh` fails on
   a broken graph, an unresolved `DR-NNN`, a stale inventory row or a link to a
   file that no longer exists (DR-042, [spec-standard.md](spec-standard.md)).
@@ -279,9 +281,9 @@ KUBECONFIG separator.
 ## 11. Known debt / accidentals
 
 - Hardcoded personal identifiers — the Steam Deck volume UUID in
-  `80_path.sh` is active; the OCI user OCID block in `60_containers.sh` is
-  currently commented out. Brittle either way; generalization recipe in
-  DR-008.
+  `80_path.sh` is the only one left; the OCI user OCID went with the
+  `60_containers.sh` block that held it, which is now `60_kubeconfig.sh`.
+  Brittle either way; generalization recipe in DR-008.
 - `shortcuts/tasks/ip.sh` writes to a synced Android folder — accepted,
   alternative location in DR-009.
 - `PYTHON_HISTORY` wiring is ready but inert until Python ≥ 3.13 is

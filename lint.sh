@@ -1,6 +1,7 @@
 #!/bin/sh
 # lint.sh — the repository gate: shfmt + shellcheck over *.sh/*.bash,
-# `zsh -n` over *.zsh, then the documentation gate (docs/spec-check.mjs).
+# `zsh -n` over *.zsh, the documentation gate (docs/spec-check.mjs), then
+# the declarative-upkeep POC harness (tests/upkeep-poc/run.sh).
 # Everything lands in report.txt, truncated per run (DR-034, DR-042).
 
 set -x
@@ -12,8 +13,13 @@ status=0
 
 # Both tools only parse sh/bash/dash — *.zsh is excluded here and
 # syntax-checked with `zsh -n` below instead (SC1071 would fail every run).
-find "${DOTFILES:-$HOME/dotfiles}" \( -name '*.sh' -o -name '*.bash' \) -type f -exec mise exec shfmt -- shfmt --write --indent 0 --binary-next-line --case-indent -- '{}' '+' >>report.txt 2>&1 || status=1
-find "${DOTFILES:-$HOME/dotfiles}" \( -name '*.sh' -o -name '*.bash' \) -type f -exec mise exec shellcheck -- shellcheck --check-sourced --external-sources --severity=style --enable=all --exclude=SC2292,SC2250 '{}' '+' >>report.txt 2>&1 || status=1
+# The `bin/-*` name prefix marks retired material: superseded rollback copies and
+# upkeep scripts being ported to the declarative runner (DR-051, DR-052). Those
+# files are not shipped and not tracked, so findings on them say nothing about
+# the tree this gate defends — and shfmt --write would keep reformatting dead
+# code into looking maintained.
+find "${DOTFILES:-$HOME/dotfiles}" \( -name '*.sh' -o -name '*.bash' \) -type f -not -path '*/bin/-*' -exec mise exec shfmt -- shfmt --write --indent 0 --binary-next-line --case-indent -- '{}' '+' >>report.txt 2>&1 || status=1
+find "${DOTFILES:-$HOME/dotfiles}" \( -name '*.sh' -o -name '*.bash' \) -type f -not -path '*/bin/-*' -exec mise exec shellcheck -- shellcheck --check-sourced --external-sources --severity=style --enable=all --exclude=SC2292,SC2250 '{}' '+' >>report.txt 2>&1 || status=1
 
 if command -v zsh >/dev/null 2>&1; then
 	for zsh_snippet in "${DOTFILES:-$HOME/dotfiles}"/profile.d/*.zsh; do
@@ -31,6 +37,17 @@ if command -v node >/dev/null 2>&1; then
 	node "${DOTFILES:-$HOME/dotfiles}/docs/spec-check.mjs" "${DOTFILES:-$HOME/dotfiles}" >>report.txt 2>&1 || status=1
 else
 	printf '%s\n' "spec-check: skipped — node not found (the docs gate is mandatory)" >>report.txt
+	status=1
+fi
+
+# Declarative-upkeep shape gate (docs/declarative-upkeep.md): the POC harness
+# is host-neutral. It checks the extended manifest shapes, the serial-step and
+# assert semantics, and the rejection cases, so a shape that drifts fails the
+# same gate as the shell and documentation contracts.
+if command -v python3 >/dev/null 2>&1; then
+	sh "${DOTFILES:-$HOME/dotfiles}/tests/upkeep-poc/run.sh" >>report.txt 2>&1 || status=1
+else
+	printf '%s\n' "upkeep-poc: skipped — python3 not found (the manifest gate is mandatory)" >>report.txt
 	status=1
 fi
 

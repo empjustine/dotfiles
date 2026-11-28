@@ -31,7 +31,7 @@ layer 1  upstream    /etc/profile, /etc/profile.d/*.sh, /etc/bashrc,
 layer 2  dotfiles    ~/.bash_profile | ~/.bashrc | ~/.zprofile | ~/.zshrc
                      = byte-identical copy of src-dotfiles.sh
                      -> DOTFILES_SOURCED guard
-                     -> lib/dotfiles.sh (run-guard helpers, DR-043)
+                     -> tool-discovery helpers (DR-058)
                      -> profile.d/* in glob order
 ```
 
@@ -112,7 +112,7 @@ exactly what the `case "$-" in *i*)` gates protect (DR-017).
 |---|---|---|---|---|
 | `10_wsl2.sh` | `$WSL_DISTRO_NAME`, then `I` for everything privileged | 0 (non-WSL / non-I); up to 4 `sudo` + 2 `findmnt` | strip `XDG_RUNTIME_DIR` slash; per boot: tmpfs ownership, fstrim, mounts; keyring start | per-boot stamp `.dotfiles-wsl-<boot_id>-<uid>`; keyring by `GNOME_KEYRING_CONTROL` |
 | `20_core.bash` | `bash` | 0 | re-sources upstream rc | none (must run every shell) |
-| `40_completion.bash/.zsh` | `bash`/`zsh`, then `I` | 0 warm (`mise activate` is a hook: 1 generator + eval, ~29 ms); **4 on a refresh** (`mise`, `uv`, `uvx`, `kubectl`) | writes the completion cache (`$XDG_CACHE_HOME/dotfiles/completions/` or `$XDG_DATA_HOME/zsh/site-functions/`) | `df_due completions` — every `DOTFILES_RUN_EVERY` (50) startups or `DOTFILES_RUN_AGE` (86400 s), plus a forced refresh when a tool binary is newer than its blob (DR-041, DR-043) |
+| `40_completion.bash/.zsh` | `bash`/`zsh`, then `I` | 1 (`mise activate` is a hook: 1 generator + eval, ~27 ms), plus 0–1 `command -v mise`; generating a blob costs a TAB, not a start (bash; `uv` ~25 ms) | the blobs under `$XDG_RUNTIME_DIR/dotfiles/completions/` — bash on the TAB that needs one, zsh at startup only when one is missing or older than its tool | none — the artifact is invalidated by the tool binary (`-nt`), never by a clock (DR-041, DR-058) |
 | `60_kubeconfig.sh` | always | 1 (`find`) + 1 (`tr`), only when `~/.kube/config.d` exists | none (sets `KUBECONFIG`) | none (cheap) |
 | `70_history.bash/.zsh` | `bash`/`zsh`, then `I` | 1 (`atuin --version` per candidate until one validates, then `atuin init`) | none | none — hooks are in-shell state |
 | `70_history.sh` | always | 0 in steady state (2 in-shell `-d` tests; `mkdir` only when a dir is missing) | creates `$XDG_STATE_HOME`, `$XDG_CONFIG_HOME/vim`; folds legacy history files | pre-check, self-healing (no stamp) |
@@ -121,7 +121,7 @@ exactly what the `case "$-" in *i*)` gates protect (DR-017).
 | `72_hardening.sh` | always | 0 | none (env vars only) | n/a |
 | `80_path.sh` | always | 0 | replaces `PATH` (except cloud/Termux), appends the repo's `bin/` (DR-046) | n/a |
 | `90_navigation.zsh` | `zsh`, `I`, `TERM=xterm-256color` | 0 | none (keybinds) | n/a |
-| `src-dotfiles.sh` helpers | defined by the entrypoint, before the loop | 0 | one counter write in `$XDG_STATE_HOME/dotfiles/startups` when `df_startup` is called (interactive consumers only) | n/a — they *are* the guard (DR-043) |
+| `src-dotfiles.sh` helpers | defined by the entrypoint, before the loop | 0 (a shim candidate costs one `command -v mise` only when mise is not on `$PATH`) | none | n/a — pure discovery, no state (DR-058) |
 | `shortcuts/tasks/*.sh` | Termux:Widget task (never startup) | — | restart sshd / write `ip.json` | n/a — user-initiated |
 | `bin/tmux-profiles` | command / unit + timer `ExecStart`, never sourced | 0 at startup; a `sleep 5` poll while a unit is up, tmux calls and `find` on `upkeep` | tmux servers, their window/log pruning, stderr linger warning (DR-046, DR-047) | daily timer |
 | `bin/fgtmux`, `bin/bgtmux` | attach/command wrappers, never sourced | 0 at startup; one `loginctl` per invocation | warning to stderr when `Linger=no` (DR-047) | user-initiated |
@@ -177,7 +177,7 @@ is the generated completion blobs. They must never be throttled away: they
 install in-shell state, so a skipped refresh means a shell without
 completions. What *may* be throttled is writing them to disk or to `$fpath`.
 
-### 5.1 Lazy completions, both shells (applied — DR-041, DR-043)
+### 5.1 Lazy completions, both shells (applied — DR-041, DR-058)
 
 Completions were ~75 % of a bash startup and ~85 % of a zsh one: the
 generators fork a process and their output is large (uv alone is 569 KB for
@@ -191,9 +191,10 @@ requested.
 | `kubectl` | `#compdef kubectl` → `_kubectl` | plain `complete` script | 8 KB / 17 KB |
 
 **zsh — `$fpath` autoload.** The `#compdef` files are written into
-`$XDG_DATA_HOME/zsh/site-functions/`, which is first in `$fpath`; `compinit`
-registers them and the bodies load on the first TAB. Verified: `functions[_uv]`
-is the unloaded `autoload -XU` stub and `_comps[uv]=_uv` / `_comps[uvx]=_uvx`.
+`$XDG_RUNTIME_DIR/dotfiles/completions/`, which is first in `$fpath`;
+`compinit` registers them and the bodies load on the first TAB. Verified:
+`functions[_uv]` is the unloaded `autoload -XU` stub and `_comps[uv]=_uv` /
+`_comps[uvx]=_uvx` (path since DR-058).
 
 **bash — one shared self-replacing stub.**
 
@@ -206,12 +207,21 @@ with the real completer), reads that registration back out of `complete -p` and
 dispatches to it, so the TAB that paid for the load still completes. Verified:
 `complete -p uv` flips from `-F _df_lazy_comp` to the blob's own `-F _uv`.
 
-**Refresh — the world-state half — is behind the run-guard** (DR-043): every
-`DOTFILES_RUN_EVERY` startups (50) or `DOTFILES_RUN_AGE` seconds (86400),
-whichever comes first, and forcibly when a tool binary is newer than its blob.
-A skipped refresh costs two `-e`/`-nt` builtins per tool.
+**Generation is on demand, and invalidation is the tool binary** (DR-058).
+There is no refresh schedule and no run-guard: a blob is written when it is
+missing or older than the tool that generates it, which is the only event that
+can change its content. bash does that inside `_df_lazy_comp` on the TAB that
+needs it; zsh does it at startup for what is missing or stale, because
+`compinit` reads `$fpath` before the first TAB. Measured 2026-11-28 in this tree
+(`bash -ic` sourcing the entrypoint, best of 20): shell start **29.0 ms →
+26.5 ms**; first TAB on `uv` **+24.6 ms** for the 483 KB blob, reused by the
+next TAB.
 
-| shell | before | after, warm | after, on a refresh |
+The figures below are the DR-041 measurement (2026-11-18), kept for the shape
+of the change; the "on a refresh" column no longer exists — the cache is in
+`$XDG_RUNTIME_DIR` now, so the first shell after a login pays the write.
+
+| shell | before | after, warm | after, on a refresh (obsolete) |
 |---|---|---|---|
 | bash interactive | 106–114 ms | **51 ms** | 108 ms |
 | zsh interactive | 196 ms | **83 ms** | 148 ms (first ever run: ~0.95 s — compdump) |
@@ -242,15 +252,14 @@ the test environment; with atuin wired up the same chain is ~120 ms (bash) and
 ## 6. Order and the guard
 
 1. upstream (`§2`)
-2. entrypoint: `DOTFILES_SOURCED` check → `DOTFILES_SOURCED=1` → source
-   `lib/dotfiles.sh` (if present; every caller guards on the helper existing)
-   → glob `profile.d/*` in lexicographic order (numeric prefixes enforce
-   `10 → 90`)
+2. entrypoint: `DOTFILES_SOURCED` check → `DOTFILES_SOURCED=1` → define
+   `_dotfiles_mise` / `_dotfiles_tool` (DR-058) → glob `profile.d/*` in
+   lexicographic order (numeric prefixes enforce `10 → 90`)
 3. inside the loop: shell filter by extension (`.sh` all, `.bash` bash,
    `.zsh` zsh) — a `.sh` under zsh is sourced inside `emulate -L ksh`
 4. each snippet applies its own interactivity / platform gate as its first
-   statement; throttled work asks the run-guard (`df_startup` + `df_due`)
-   before doing anything expensive (DR-041, DR-043)
+   statement; work that must not repeat carries its own stamp — the WSL2
+   per-boot block is the only one left (DR-038, DR-058)
 5. the guard makes any second entry in the same process a no-op — Termux
    login (`$PREFIX/etc/profile` → `~/.bashrc` **and** `~/.bash_profile`) and
    `20_core.bash`'s profile re-source are therefore exactly one run
