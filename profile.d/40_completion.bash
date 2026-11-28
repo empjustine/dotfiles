@@ -23,6 +23,15 @@ case "$-" in
 	*) return 0 ;;
 esac
 
+# The allowlist helpers live in the entrypoint (DR-058). A shell whose rc file
+# was deployed before that (a stale copy of src-dotfiles.sh, while profile.d/ is
+# read from the repository) has none: say it once instead of one "command not
+# found" per tool, and leave the shell without generated completions.
+if ! command -v _dotfiles_mise >/dev/null 2>&1 || ! command -v _dotfiles_tool >/dev/null 2>&1; then
+	printf '%s\n' "dotfiles: this shell's entrypoint predates profile.d/40_completion.bash — re-run deploy.sh" >&2
+	return 0
+fi
+
 # The framework file is sourced, not executed: distro packages install it
 # non-executable (0644), so probe -r. Eager on purpose — it *is* the framework.
 if [ -r /etc/profile.d/bash_completion.sh ]; then
