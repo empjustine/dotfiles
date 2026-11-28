@@ -148,6 +148,18 @@ default tooling path and default sourcing and add nothing on top.
   warn before attaching or running a tmux command on the profile when
   lingering is disabled (DR-047). Attaching refreshes the session
   environment from the client (DR-048).
+- **REQ-10 Constrained maintenance.** Upkeep runs as a declared DAG of
+  leaf jobs with weighted per-resource token limits, timeouts and retries;
+  the network and disk phases of a single tool are separate nodes where the
+  tool supports it (DR-049). Jobs are structured `argv` arrays with explicit
+  full SSH hosts, fanned out from `hosts: [...]` entries, and a failed job
+  requeues behind the other jobs waiting on its resources (DR-051). Where a
+  user bus exists, jobs run as transient user units with journal logs and
+  optional follower panes. The four systemd/tmux combinations are covered:
+  tmux-only keeps held marker panes, and a host with neither runs the jobs
+  serially in the current terminal (DR-052, DR-053). Per-job `after`,
+  `resources`, `timeout` and `retries` may be omitted in favor of the
+  manifest's top-level `defaults` (DR-053).
 
 ## 4. Non-functional requirements / constraints
 

@@ -127,6 +127,18 @@ exactly what the `case "$-" in *i*)` gates protect (DR-017).
 | `bin/fgtmux`, `bin/bgtmux` | attach/command wrappers, never sourced | 0 at startup; one `loginctl` per invocation | warning to stderr when `Linger=no` (DR-047) | user-initiated |
 | `config/systemd/user/tmux-*` | systemd user manager (boot / daily), never sourced | 0 at startup | owns the two tmux cgroups, calls `upkeep`, restarts dead servers (DR-046, DR-047) | `OnCalendar=daily` (upkeep) |
 | `config/tmux/tmux.conf` | read by the tmux server when a profile is created, never sourced by a shell | 0 | refreshes session env from the attaching client (DR-048) | on attach |
+| `config/upkeep/jobs.json` | read by the allocator, never sourced | 0 | none — data only; top-level `defaults` supplies omitted timeout/retries (DR-049, DR-051, DR-053) | n/a |
+| `config/upkeep/declarative-poc.json`, `config/upkeep/quadronegro.json` | read by the allocator, never sourced | 0 | none — data only; proof-of-concept `steps`, `assert`, `credentials` and `phase` (draft) | n/a |
+| `bin/upkeep-everything-2.py` | command, never sourced | 0 at shell startup; 0.25 s poll while a run is active | fans out `${host}`, validates the DAG and typed checks, then picks one of four systemd/tmux backends by FIFO ticket and resource tokens; `--phase` filters selection (DR-051, DR-052, DR-053) | user / future timer |
+| `bin/upkeep_cmd.py` | imported by both executors, never a command | 0 | pure command and unit-name construction (DR-052) | per job |
+| `bin/upkeep_asserts.py` | imported by the allocator, never a command | 0 | pure typed checks: paths, mount points, commands, block devices, credentials, environment (draft) | per job preflight |
+| `bin/upkeep_steps.py` | called by the allocator or `upkeep-run-one`, never sourced | 0 at shell startup; one process per step, one `ssh` for a remote list | serial argv execution, `step N/M` logs, `allow_failure`, deferred `${CREDENTIALS_DIRECTORY}` (draft) | per job |
+| `config/quadronegro/*.example` | read by the administrator, never sourced | 0 | none — data only; uninstalled systemd unlock/mount examples (draft) | n/a |
+| `config/quadlet/*.volume`, `*.container` | read by Quadlet when installed, never sourced | 0 | none — data only; uninstalled container/volume definitions (draft) | n/a |
+| `tests/upkeep-poc/run.sh` | command, never sourced | 0 at shell startup; one fake-tool process per step | writes only to its `mktemp` directory; exercises the POC schema (draft) | by hand |
+| `bin/upkeep_systemd_exec.py` | called by the allocator | 0 at shell startup; one `systemd-run` per job | starts one transient user unit, caps runtime, propagates rc (DR-052) | per job |
+| `bin/upkeep_journal_follow.py` | pane command, never sourced | 0 at shell startup; one `journalctl` poll per pane | follows a unit's journal and exits when the unit dies (DR-052) | per job pane |
+| `bin/upkeep-run-one`, `bin/upkeep-remote/*.sh`, `bin/upkeep-local/*.sh` | marker fallback only | 0 at shell startup; one log and `.done` per job | per-job logging, implicit ssh, embedded remote scripts and local composite steps (DR-051, DR-052) | per job |
 
 Nothing in the startup chain writes to world state on every shell any more:
 the only such writes are the WSL2 privileged block (once per boot), the REPL

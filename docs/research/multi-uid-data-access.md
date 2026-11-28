@@ -89,7 +89,7 @@ For the quadronegro data the useful split is therefore:
 | POSIX ACLs | per path/inode | DAC | yes, if the parent is traversable |
 | systemd bind mounts | per unit and path | mount namespace | yes; the user manager can bind what it can read |
 | Btrfs subvolumes | per subvolume and mount | VFS | yes for consuming; mounting usually needs the system manager |
-| idmapped mounts | per mount, uid/gid translation | kernel | no in rootless Podman; rootful only |
+| idmapped mounts | per mount, uid/gid translation | kernel | no in rootless Podman; a root-owned view only (see below) |
 | user namespaces / subuid | container uid mapping | kernel | yes, but not a host-DAC boundary by itself |
 | SELinux MCS | per container category | MAC | yes, with `--security-opt label=level:...` |
 
@@ -107,11 +107,225 @@ The recommended combination for the shared mount is:
    `:Z` for shared binds. `:Z` relabels the whole source for one container and
    breaks every other workload that reads it.
 
-Idmapped mounts are the closest match to "same bytes, different uid per
-workload", but they are not available to unprivileged users: Podman documents
-its `idmap` mount option as rootful-only, and `mount --map-users` needs the
-initial user namespace. A rootful helper or `systemd-nspawn --bind=...:idmap`
-can use them; a per-user rootless Podman cannot.
+## Idmapped views over subuid plumbing
+
+An idmapped mount is the closest match to "same bytes, different uid per
+workload": it attaches a uid/gid translation to one mount, so the stored
+inode keeps its real owner while that mount shows another. It is the right
+tool for the complaint that follows from container root under rootless
+Podman, but the privilege it needs settles who may create it (DR-055).
+
+Podman documents its `idmap` mount option as rootful-only (its mount
+documentation was corrected for exactly this in podman#25106), and the
+constraint is the kernel's rather than Podman's: `mount_setattr(2)` with
+`MOUNT_ATTR_IDMAP` needs `CAP_SYS_ADMIN` in the user namespace that owns the
+filesystem's superblock, which for the quadronegro Btrfs filesystem is the
+initial namespace. A rootless shell cannot buy that with
+`unshare -mr --keep-caps` — the bind mount still fails with `EPERM`
+(util-linux#3153) — so neither a per-user rootless Podman nor a rootless
+systemd unit can mint the view. A rootful Podman, a root-owned bind mount, or
+`systemd-nspawn --bind=...:idmap` can.
+
+The shape that works on this host is therefore a **root-owned view over the
+subuid plumbing**, not a rootless feature:
+
+- root creates a bind mount and attaches the map to *that mount*, at the path
+  a host user or tool will use. On the pool that belongs under
+  `/var/mnt/quadronegro/views/<name>/`; the Android-like example
+  `/run/media/shell/u0_a1/` is the single-user-device spelling of the same
+  idea, and on a host that has both it collides with udisks' own
+  `/run/media/$USER/$LABEL` (see *The mount point on an immutable composefs
+  host* above).
+- the map names the workload's unprivileged block from `/etc/subuid` and
+  `/etc/subgid` — usually the same numbers; when the two blocks differ the uid
+  comes from subuid and the gid from subgid — not the id inside the container:
+  gid 3003 in the namespace of the worked example (`u0_a200`, block
+  `524288:65536`) is on disk `524288 + 3003 = 527291`, so a view for the
+  adb/shell user maps that id pair to 2000 and no `podman unshare` is needed.
+  1000 is the system identity, 10200 the workload's own uid, 2000 the
+  adb/shell user; each has to exist in `/etc/passwd` or `/etc/group` before a
+  view naming it is useful, and on today's host only 1000 does.
+- ownership is not permission: the map changes who owns the bytes, not the
+  mode they carry. A container writing with umask 022 leaves `0755`, so a
+  *readable* view is the default outcome and write access needs the workload's
+  umask, a setgid directory or a default ACL granting the mapped group write
+  before an ordinary tool can change the data.
+- nothing on disk changes: the bytes keep one stored owner (the subuid block)
+  and gain as many views as there are consumers.
+
+What a given host must supply:
+
+| requirement | here |
+| --- | --- |
+| kernel ≥ 5.12 for idmapped mounts, ≥ 5.15 for Btrfs to set `FS_ALLOW_IDMAP` | 7.3.4 |
+| util-linux ≥ 2.39 for `X-mount.idmap=` (`unshare --map-users` only arrived in 2.38), ≥ 2.40 for `mount --map-users`/`--map-groups` | 2.41.5 |
+| a filesystem that sets `FS_ALLOW_IDMAP` — Btrfs, ext4, XFS and FAT do, exFAT and NTFS3 do on current kernels — and no local view for a network filesystem, whose uid translation belongs to the protocol (NFSv4 `idmapd`, SMB `uid=`/`forceuid`) | the Btrfs pool yes |
+| no stacking: `mount_setattr(2)` cannot add an idmap to an already idmapped mount or change one afterwards, and a FUSE filesystem has to opt in (`FUSE_ALLOW_IDMAP`) | a second view is a fresh bind of the raw path, never a bind of a view; a view is recreated, not edited |
+| a stable identity: change `/etc/subuid` and the view silently names the wrong ids | assert it with the `stat` check below |
+
+`mount(8)` renders the view, with the man page's own order in the comment
+(`X-mount.idmap=<type>:<id in the new mount>:<id in the filesystem>:<count>`):
+
+```sh
+# first the id the view shows, then the id on disk; no type prefix maps uid
+# and gid together, so neither side is left at overflow
+mount --bind -o X-mount.idmap=2000:527291:1 \
+  /var/mnt/quadronegro/var/lib/u0_a200 \
+  /var/mnt/quadronegro/views/u0_a200-shell
+```
+
+A type-specific map (`u:` or `g:` alone) is legitimate and leaves the other
+side at `65534`; the worked example maps both so that its `stat` check can
+only fail for a real disagreement. In `/etc/fstab`, a space separates several
+maps and has to be written `\040`, and a `.mount` unit then owns the view the
+way it owns the pool.
+
+What happens to an id the map does not cover is the other half of the mode
+question. The kernel does not pass an uncovered id through — it reports
+`overflowuid`/`overflowgid` (`65534` by default) — so "everything that is not
+this workload is nobody" costs nothing and is what a single-workload view
+does anyway. Showing the raw subid instead, the "astral plane" the ids came
+from, takes a deliberate identity range (`u:524288:524288:65536`), and that is
+a different statement: it publishes the subid block as ordinary numeric owners
+and lets anything allowed to write there win files in it. So the map stays
+small — the workload's uid and gid, plus an identity range only for ids the
+viewer genuinely has to see (1000 and 2000 on a shared media tree) — and
+unmapped-is-nobody everywhere else, which is also what makes the view a
+boundary: another workload's subuid files are not merely unreadable, they have
+no owner left to name.
+
+Overflow is presentation, not ownership. A process actually running as 65534
+does not inherit an unmapped inode: the kernel checks the mapped `vfsuid` and
+only the "other" bits apply, which is why a `0600` file owned by an unmapped
+subuid stays unreadable instead of becoming nobody's. Two assertions follow:
+`65534`/`nogroup` must carry no privilege of its own — no default ACL naming
+`nogroup`, no shared path owned by it — and an ownership-preserving copy
+(`rsync -a`, a backup restore) belongs on the raw path rather than through a
+view, where every unmapped id reads as `65534` and cannot be set back.
+
+That order is the sharp edge. The man page defines *id in the new mount*
+first and *id in the filesystem* second, while util-linux#4608 reports 2.42.3
+behaving as the mirror image, with no maintainer answer — so a view is
+verified rather than trusted. `stat -c '%u:%g'` on the raw path and on the
+viewed path is the whole test: the two numbers must differ by exactly the map,
+and the viewed number must be one that `/etc/passwd` or `/etc/group` names.
+`65534` on a side the map deliberately covers means the map and `/etc/subuid`
+or `/etc/subgid` disagree, which is the failure to watch for because the map
+names the plumbing; on a side the map does not cover it is expected. Nothing
+has run that test yet — the agent workspace is itself a rootless Podman user
+namespace, where `chown` to an unmapped id and the idmapped bind both fail —
+so the first host to adopt a view records the order that worked there.
+
+What a view does and does not settle:
+
+- it makes subuid-owned data *usable* by host tools and by other workloads,
+  but it does not make 10200 the owner: backup, quota, audit and any reader
+  outside the mount still see the range. Identity stays in the bytes; a view
+  is a presentation.
+- it is the answer for an image that insists on container root (the
+  `transmission-daemon` image as it stands) and for a VM that cannot be told
+  which uid to write as. Where the image allows it, `keep-id` with no `U` and
+  a real host uid stays the better answer, because one true identity needs no
+  view at all.
+- it does not touch labels. An idmapped view translates ids, not SELinux
+  types, so the view still needs one label shared by every consumer: `:Z`
+  stays wrong and `:ro,z` discipline stays mandatory.
+- it does not move the boundary. Creating these mounts is root work, so they
+  belong to the system manager and the rootful side of the split, never to the
+  per-user rootless runtime that [workload provisioning](workload-provisioning.md)
+  keeps unprivileged. The privilege is a static mount declaration rather than
+  a container capability, but it is still root, and that is why this is not
+  the default shape for the workload path.
+
+## Views, ACLs and labels
+
+An idmapped view translates ids. The other two access layers behave
+differently, and the difference decides how much of "one tree, per-consumer
+views" is reachable without a userspace filesystem.
+
+### ACLs ride the same map
+
+POSIX ACL entries are uids and gids stored in the inode, so the VFS translates
+them exactly like ownership: `posix_acl_fix_xattr_from_user()` and
+`posix_acl_fix_xattr_to_user()` on get and set, and
+`make_vfsuid()`/`make_vfsgid()` per `ACL_USER`/`ACL_GROUP` in the permission
+check (`fs/posix_acl.c`, `vfs_set_acl_idmapped_mnt()`); overlayfs does the same
+for its layers. Three consequences:
+
+- an ACL has one stored form (fs ids) and is *rendered* per view: `getfacl`
+  through `/var/mnt/quadronegro/views/u0_a200-shell` prints 2000 where the raw
+  path prints 527291;
+- an ACL entry naming an id the map does not cover is inert in that view — the
+  kernel builds an invalid `vfsuid` and the entry never matches — so the map
+  scopes ACLs for free: write them once in fs ids and they take effect in
+  exactly the views that cover those ids;
+- default ACLs inherit through a view, because the parent's ACL is read
+  translated and the child's entry is stored back in fs ids.
+
+Per-view ACL state is therefore neither available nor wanted: one inode, one
+ACL, one source of truth.
+
+### A bind is one superblock
+
+A bind mount never crosses filesystems — it attaches an existing superblock at
+a second path — so ACLs, labels and xattrs are the same inodes and there is
+nothing to propagate. What does not follow a bind: mount options (`idmap`,
+`ro`, `context=`), the mount namespace, and with them every per-view property
+this note builds out of a mount.
+
+Copying the bytes to another filesystem is a different operation, and there
+ACLs are xattr metadata: `cp -a` or `rsync -A` carry them only onto a
+filesystem that stores POSIX ACLs. Btrfs, ext4 and XFS do; vfat and exFAT do
+not, and are given a mount-wide `uid=`/`gid=`/`umask=` instead.
+
+### SELinux has no idmap analogue
+
+Labels are opaque strings, not ids, so there is no numeric mapping to attach to
+a mount. The only per-mount hook is `context=`, a whole-mount override aimed at
+filesystems without xattr support (vfat, NFS, SMB) — and SELinux binds label
+options to the *superblock*: `bad_option()` in `security/selinux/hooks.c`
+refuses a second mount of the same superblock with different label settings
+(`SELinux: mount invalid. Same superblock, different security settings`).
+`fscontext=`, `defcontext=` and `rootcontext=` do not relabel an existing
+tree.
+
+So two views of the quadronegro pool cannot carry different labels.
+Per-consumer differentiation stays what this note already says for containers:
+MCS categories on the process plus relabelled files (which is the `:Z`
+problem), or a custom type per workload class.
+
+### Where a FUSE daemon is the only answer
+
+Synthesised per-view *labels* need a userspace filesystem, because only the
+server can answer `getattr`/`getxattr` differently per mount instance.
+Nothing else does:
+
+- uid/gid views need no daemon — an idmapped mount covers any filesystem that
+  sets `FS_ALLOW_IDMAP`, and FUSE itself has been able to carry an idmap since
+  6.12 (`FUSE_ALLOW_IDMAP` in the `FUSE_INIT` reply);
+- ACLs need no daemon at all, per the section above;
+- `bindfs` is the existing convenience bind for the uid/gid/mode half: a
+  rootless FUSE mount with `--force-user`/`--force-group` and permission
+  rewriting, needing neither root nor a kernel change — but it does not
+  translate ACLs (open request, bindfs#91) and says nothing about labels.
+
+A daemon in the I/O path is a real cost: the SMR pool is the wrong place to add
+a userspace round trip, the daemon becomes the privilege holder for the data, a
+crash is `EIO` for every consumer, and SELinux confines it to `fusefs_t` policy.
+
+### The per-view ladder
+
+| layer | per-view mechanism | needs |
+| --- | --- | --- |
+| identity (uid/gid) | idmapped bind mount | root; kernel 5.12, 5.15 for Btrfs; util-linux 2.39 |
+| ACL scoping | the same map; entries for unmapped ids are inert | nothing extra |
+| read-only, path limits | bind plus `remount,ro`; a private mount namespace; Landlock (5.13+) | root for system mounts, nothing for Landlock |
+| SELinux label | none per view: per-file relabel, `context=` on an xattr-less mount, or a FUSE daemon | policy, or a daemon to write |
+
+All of it is mainline — no kernel module and no kernel build, which is what
+killed the out-of-tree route (Ubuntu's `shiftfs`) before idmapped mounts
+landed. The Landlock half, and the rest of the host's LSM stack, is analysed in
+[workload isolation](workload-isolation-and-egress.md#the-stackable-lsms).
 
 ## Worked example: uid 10200, workload u0_a200
 
@@ -494,6 +708,12 @@ policy small and test it on a scratch tree before labeling the live data.
 
 ## Open decisions
 
+- whether an idmapped view is adopted for the workload that insists on
+  container root, or whether that image is de-rooted instead (`keep-id`, one
+  real uid, one view fewer);
+- whether synthesised per-view SELinux labels are worth a daemon in the I/O
+  path, or whether one label per workload class plus MCS categories is the
+  permanent answer;
 - whether NFS is needed at all for local microVMs, or whether virtiofs or a
   per-VM disk is the better default;
 - whether the fourth LUKS candidate (`545db2db-...`) is a live member;

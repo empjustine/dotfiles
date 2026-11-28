@@ -177,10 +177,237 @@ neither app needs it), `kernel.unprivileged_bpf_disabled=1`, `kernel.kptr_restri
 `kernel.unprivileged_userns_clone=0`: it would remove the rootless Podman
 boundary this whole shape depends on.
 
+Measured on the host on 2026-11-26, so the list above is a to-do and not a
+description: `unprivileged_bpf_disabled=2` (stronger than the `1` recommended
+here — permanently disabled at boot), `dmesg_restrict=1`, `mmap_min_addr=65536`,
+`fs.protected_{symlinks,hardlinks,fifos,regular}=1`. Still open: `kptr_restrict=0`,
+`ptrace_scope=0`, `io_uring_disabled=0`, `perf_event_paranoid=2`, and
+`kexec_load_disabled=0`, which `lockdown` would cover if Secure Boot were on.
+`user.max_user_namespaces` is unlimited, which this shape requires.
+
 The one thing this analysis cannot fix: with `Network=host`, an escaped
 workload is already a peer of the host's loopback services, and with a
 `--privileged` container there is no boundary to discuss. Those are
 configuration choices, not kernel properties.
+
+## The stackable LSMs
+
+`cat /sys/kernel/security/lsm` on the Bazzite host returns
+
+```
+lockdown,capability,yama,selinux,bpf,landlock,ipe,ima,evm
+```
+
+with `lockdown` reporting `[none]`, so there is no Secure Boot. That list — not
+"Fedora is SELinux" — is what the kernel applies on top of DAC, and only two of
+its entries change what a rootless per-workload shape can enforce:
+
+| LSM | what it decides | state on this host |
+| --- | --- | --- |
+| `selinux` | type/domain plus MCS categories; survives root inside the domain | enforcing, targeted — services confined, `deck`'s session is `unconfined_t` |
+| `landlock` | per-lineage self-restriction: filesystem rights, TCP ports, device ioctl, unix socket connect, signals | enabled at boot, ABI 11 |
+| `bpf` | BPF-LSM programs, including systemd's `RestrictFileSystems=` and `RestrictNetworkInterfaces=` | present, so those unit settings are usable |
+| `yama` | which processes may `ptrace` which | present, `ptrace_scope=0`: idle |
+| `lockdown` | module signing, `/dev/mem`, kexec, raw MSRs | `[none]`: unavailable without Secure Boot |
+| `ipe` | integrity policy over fs-verity/dm-verity-backed executables | registered, no policy loaded, denies nothing |
+| `ima`, `evm` | file measurement and appraisal | registered; gating execution needs `ima_policy=`/`ima_appraise=` and keys |
+
+### Landlock: the layer a workload can carry without root
+
+Landlock is the one mechanism here that needs no root, no policy, no daemon and
+no kernel change, and that a container can apply for itself. Its properties
+matter more than its feature list:
+
+- a ruleset only ever *narrows* what the calling thread and its descendants may
+  do, is inherited across `exec`, and cannot be removed — not by the sandboxed
+  process, not by uid 0 inside its own user namespace, because the hooks do not
+  consult capabilities;
+- rulesets stack, up to 16 layers, and compose with SELinux/Yama/BPF-LSM: an
+  operation must satisfy every layer, so the layers add instead of competing;
+- applying one requires `no_new_privs`; ABI 11's
+  `LANDLOCK_RESTRICT_SELF_NO_NEW_PRIVS` sets it atomically, which also turns off
+  setuid and file-capability transitions inside the domain — a workload that
+  pops a setuid helper gains nothing;
+- ABI 11 (this kernel) covers filesystem rights including rename/link (`REFER`)
+  and truncate, TCP bind and connect per port, device `ioctl`, abstract and
+  pathname unix socket connect, signals, and thread synchronisation. It is
+  reachable from inside a rootless container —
+  `landlock_create_ruleset(NULL, 0, LANDLOCK_CREATE_RULESET_VERSION)` returns 11
+  there — so a container entrypoint can add a domain on top of the host's;
+- **not** available: capability and namespace-use restriction, which arrive with
+  ABI 12 and are not in this 7.3 kernel. A Landlocked workload can still
+  `unshare -Ur` and gain capabilities in a fresh namespace; its file and network
+  rights still hold, but that attack surface stays open;
+- availability is a hard distinction, not a guess: `ENOSYS` means the kernel was
+  built without `CONFIG_SECURITY_LANDLOCK`, `EOPNOTSUPP` means it is compiled but
+  absent from `CONFIG_LSM`/`lsm=` — that check runs before the ABI query, so
+  even the version probe fails — and an older ABI rejects unknown rights with
+  `EINVAL`. A launcher therefore fails closed on all three rather than warn and
+  continue (DR-056);
+- a sandboxed thread cannot change filesystem topology (`mount(2)` and
+  `pivot_root(2)` are denied). Apply the domain to the *workload*, never around
+  `podman`/`runc`, or container startup breaks;
+- it confines only what is launched under it, and cannot stop a workload from
+  asking a privileged daemon to touch files on its behalf — so it complements
+  `RestrictAddressFamilies=`, `PrivateDbus=` and socket policy rather than
+  replacing them.
+
+`bpf` supplies the system-managed counterpart: `RestrictFileSystems=` and
+`RestrictNetworkInterfaces=` are set by PID 1 on a unit, need no wrapper, and
+allow-list by filesystem *type* (or a class such as `@basic-api`), not by path.
+The two compose: type-level allow-listing from the unit, path-level from
+Landlock inside it.
+
+### Stacking rules that bite
+
+The LSM framework has stacked since 4.18, so nothing here conflicts. What does
+bite: the list order (`lockdown,capability,yama,selinux,bpf,landlock,…`) decides
+which denial and which audit record is reported first, not whether a layer
+applies; the 16-ruleset ceiling returns `E2BIG`; and a denial looks identical
+from the consumer side regardless of layer, so the diagnosis needs the audit
+source that matches it — SELinux AVCs, Landlock audit events (ABI 7 flags), or
+the BPF-LSM record.
+
+### Composing with cgroups, namespaces and podman's own helpers
+
+These are different attachment points, not competing proposals, and the
+composition is intersection: an operation must satisfy the cgroup controller,
+the namespace view, the capability set, the seccomp filter and every LSM at
+once. Nothing in the list widens anything else, so the layers add.
+
+Measured in this workspace — a rootless podman container on the Bazzite host —
+the whole chain works under the *default* podman seccomp profile: the ruleset
+and its rule are accepted, `prctl(PR_SET_NO_NEW_PRIVS)` and
+`landlock_restrict_self()` succeed, `/etc/hostname` is then denied while `/tmp`
+stays readable, and the denial still holds after `unshare(CLONE_NEWUSER)`. That
+last line is the property worth having: the domain survives the workload
+gaining namespace root, which is what makes it more than a paper boundary under
+`--userns=keep-id`.
+
+Order is fixed by the stack: systemd applies the slice, namespaces, device
+policy and the MAC label, podman hands over to conmon/runc, runc sets up the
+container namespaces, mounts and the seccomp filter, and the container's
+entrypoint applies the Landlock ruleset last. Innermost is correct — nothing can
+undo it later, and it cannot break the setup it follows. Wrapping
+`podman`/`runc` instead fails, because sandboxed threads may not call
+`mount(2)`.
+
+What pairs cleanly with the podman/Quadlet/SELinux surface:
+
+- `SecurityLabelType=`/`SecurityLabelLevel=` and `--security-opt label=type:` /
+  `label=level:` — labels and paths are orthogonal, both apply;
+- `ReadOnly=true`, `--tmpfs`, `--cap-drop=all`, `RestrictNamespaces=`,
+  `PrivateDevices=`, `SystemCallFilter=`, `RestrictAddressFamilies=`, and the
+  cgroup `PidsLimit=`/`MemoryMax=` knobs — no interaction at all;
+- `--security-opt no-new-privileges`, which Landlock needs and, on ABI 11, can
+  set by itself.
+
+What overlaps instead of stacking: the device cgroup controller decides whether
+a node can be *opened*, Landlock's `fs.ioctl_dev` (ABI 5) decides which
+`ioctl`s it accepts. Rootless podman cannot write device cgroup rules at all,
+so the Landlock gate is the only per-workload device control available in this
+shape.
+
+What actually conflicts:
+
+- `no_new_privs` disables setuid and file-capability transitions inside the
+  workload. That breaks `su`/`passwd` in an image, `ping` when it relies on file
+  capabilities, setuid `fusermount3` (so a FUSE view inside a Landlocked
+  workload needs care), and — the one that matters here — **nested rootless
+  podman**, whose `newuidmap`/`newgidmap` are privileged helpers;
+- a custom seccomp profile must allow the three Landlock syscalls when the
+  entrypoint applies the domain. Podman's default profile does (measured above);
+  a hand-written restrictive one may not;
+- an allowlist that omits `/proc` also blocks `/proc/self/status` (measured), so
+  `/proc` needs a deliberate allow rule — which in turn re-opens
+  `/proc/<pid>/fd` reads, the reason Landlock's ptrace scoping exists;
+- `label=disable` removes a layer that Landlock does not replace: an unlabelled
+  workload stays unlabelled.
+
+Two things composition does not fix: before ABI 12, `unshare(CLONE_NEWUSER)`
+stays available (measured — the namespace was created and the denial still
+held), so Landlock is no substitute for `RestrictNamespaces=` or `--userns`; and
+nothing here restrains a workload that asks a privileged host daemon to act on
+its behalf.
+
+### What each layer buys against the second crossing
+
+| cost | measure | closes |
+| --- | --- | --- |
+| nothing | `unprivileged_bpf_disabled=2`, `dmesg_restrict=1`, `fs.protected_*=1` | already measured above |
+| one sysctl | `kptr_restrict=2`, `perf_event_paranoid=3`, `ptrace_scope=1`, `io_uring_disabled=2` | kernel info leaks, same-uid ptrace injection, the io_uring and perf surfaces |
+| per unit, no root | Landlock in the launcher, `NoNewPrivileges=`, `SystemCallFilter=`, `RestrictAddressFamilies=`, `RestrictFileSystems=` | post-exploit reach *inside* the workload: other workloads' state, `~/.ssh`, the podman socket, new listening ports |
+| policy work | a SELinux type per workload class plus MCS | the only layer that still binds once the workload has root in its domain |
+| platform | `lockdown=integrity`, which needs Secure Boot | module loading, kexec, `/dev/mem` — the implant paths |
+
+Costs of the cheap row, stated because they surprise people: `ptrace_scope=1`
+breaks attaching to non-descendants (gdb, some Proton and anti-cheat paths),
+`kptr_restrict=2` and `perf_event_paranoid=3` break profiling, and
+`io_uring_disabled=2` breaks applications that use io_uring and cannot be scoped
+per application.
+
+Two honest limits. LSMs live in the kernel: they prevent escalation *after* an
+escape and contain a compromised workload, but they do nothing about the kernel
+bug that produced the escape, and nothing about firmware, IOMMU or microcode.
+And the most interesting unfinished option is the integrity stack: the composefs
+root is fs-verity-backed, so an `ipe` policy that trusts fs-verity could gate
+execution to the verified image — which collides with writable `/var` and every
+container `exec`, so it is a project, not a switch.
+
+### Reading the state, and reading denials
+
+An enforcing LSM and an absent one look identical from the application side:
+the access either succeeds or fails with `EACCES`/`EPERM`. Everything below is
+the difference.
+
+- **which LSMs are live** — `cat /sys/kernel/security/lsm` (the order decides
+  which denial is reported first), `cat /sys/kernel/security/lockdown`, and the
+  boot line from `journalctl -kb -g 'LSM: initializing'`, where Landlock prints
+  `landlock: Up and running`. `/proc/cmdline` is where `lsm=`, `security=`,
+  `selinux=` or `ima_policy=` would override the built-in list.
+- **SELinux** — `getenforce` and `sestatus -v` for mode, policy and MLS status;
+  `/sys/fs/selinux/enforce` for the same bit; per object with `ls -Z`,
+  `ps -eZ`, `id -Z`, `matchpathcon`, `restorecon -nR`. Denials are
+  `type=AVC`/`USER_AVC` records: `ausearch -m AVC,USER_AVC -ts recent`,
+  `aureport -a` for a summary, `dmesg | grep -i avc` when auditd is falling
+  behind, `sealert -a /var/log/audit/audit.log` with setroubleshoot installed.
+  Suppressed denials are `dontaudit` rules and are silent by design;
+  `semodule -DB` turns them back on until the next `semodule -B`. A permissive
+  domain logs every denial and enforces none — `sestatus` tells the modes
+  apart, the records do not.
+- **Landlock** — the kernel exposes no per-process status file (unlike
+  `/proc/PID/attr/current` for SELinux), so the channels are audit and
+  tracepoints. Denied requests are logged by default as
+  `AUDIT_LANDLOCK_ACCESS` with `domain=`, `blockers=` (`fs.refer`,
+  `net.connect_tcp`, `scope.signal`, `namespace.use`…) and the object's
+  path/dev/ino: `ausearch -m LANDLOCK_ACCESS -ts recent`, or
+  `grep LANDLOCK /var/log/audit/audit.log`. Tracepoints under
+  `/sys/kernel/tracing/events/landlock/` carry the same information, fire even
+  for audit-quiet denials, and are the channel to use when a rule sets
+  `LANDLOCK_ADD_RULE_QUIET` (ABI 10) or the ABI 7 restrict flags turn logging
+  down.
+- **`bpf`** (systemd's `RestrictFileSystems=`/`RestrictNetworkInterfaces=`) —
+  a denial is a plain `EPERM`/`EACCES` from the syscall with no audit record of
+  its own, so the unit's own error and `systemd-analyze security <unit>` are
+  what you have; bisect by clearing the setting.
+- **Yama** — `cat /proc/sys/kernel/yama/ptrace_scope`; a refusal is a bare
+  `EPERM` from `ptrace(2)` with no log line.
+- **lockdown** — `/sys/kernel/security/lockdown` (`[none]` here) and
+  `dmesg | grep -i lockdown`, which names the operation that was refused.
+- **IMA/EVM and IPE** — `/sys/kernel/security/ima/{policy,
+  ascii_runtime_measurements,runtime_measurements_count,violations}` and
+  `/sys/kernel/security/ipe/`. With no policy loaded they measure or deny
+  nothing, which is their state on this host.
+- **the record pipeline itself** — `auditctl -s` says whether auditing is on
+  and whether a full backlog is dropping records, and `auditctl -l` lists the
+  rules that filter or suppress. A missing record proves nothing if `audit=0`
+  is on the cmdline or `auditd` is stopped.
+
+The rule that follows for the workload launcher (DR-056): availability is
+checked by the launcher, never inferred from silence. `ENOSYS`, `EOPNOTSUPP`
+and an ABI older than the rights used are startup failures, and each unit
+carries a self-test that proves one specific denial happens before the workload
+does anything real.
 
 ## Wide-area connectivity
 
