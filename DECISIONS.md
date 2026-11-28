@@ -1501,3 +1501,144 @@ eval — the spawn is the smaller half.
   must stay hyphen-free for the same reason. Verify with
   `systemd-escape -p --suffix=mount <path>` before naming a mount unit in a
   unit file.
+
+## DR-055 | Idmapped views are root-owned and map subids onto the usable ranges | Proposed | 2026-11-26
+
+- **Context:** the transmission workload runs the image's `transmission-daemon`
+  as uid 0. Under rootless Podman that uid is the caller's subuid block, so the
+  bytes it writes are owned by an id with no passwd entry, are unreadable to the
+  host identities that also touch the pool, and `:U` re-chowns the whole volume
+  on every start to paper over it. Idmapped mounts are the purpose-built fix —
+  one stored owner, a different owner per view — but Podman documents `idmap`
+  as rootful-only, and `mount_setattr(2)` needs `CAP_SYS_ADMIN` in the user
+  namespace that owns the filesystem's superblock, which for the Btrfs pool is
+  the initial namespace. Neither a rootless runtime nor an
+  `unshare -mr --keep-caps` shell can create the view.
+- **Decision:** idmapped mounts are adopted as a **root-owned view layer**,
+  never as a rootless container feature. The system manager creates a bind
+  mount and attaches a uid/gid map that names the workload's unprivileged block
+  from `/etc/subuid`/`/etc/subgid` and translates it onto the usable host ids —
+  1000 for the system identity, 2000 for the adb/shell user, 10200 for the
+  workload itself — so consumers of the view see ordinary ids and no
+  `podman unshare` is involved. Views live where the system manager owns them
+  (`/var/mnt/quadronegro/views/<name>/` on the pool). The identity layer stays
+  what [multi-uid access](docs/research/multi-uid-data-access.md) already
+  recommends: one real host uid per workload plus `UserNS=keep-id`, and an
+  image that can be de-rooted is de-rooted rather than given a view. This
+  record therefore adds no `idmap` option to `config/quadlet/*.container` and
+  leaves `bin/-start-transmission.sh` as it is.
+- **Consequences:** the data keeps one stored owner, and the view is a
+  presentation — backup, quota, audit and any reader outside the mount still
+  see the subuid block. A view is fixed at creation (an idmap cannot be
+  changed, and cannot be stacked on an already idmapped mount), so it is
+  recreated rather than edited, and it names `/etc/subuid`: change the block
+  and the view silently maps the wrong ids, which is why `stat -c '%u:%g'` on
+  both sides of the mount is the assertion to keep. The map changes ownership,
+  not mode — write access still needs the workload's umask, a setgid directory
+  or a default ACL. Hosts that create views need kernel ≥ 5.12 (5.15 for Btrfs)
+  and util-linux ≥ 2.39 for `X-mount.idmap` (≥ 2.40 for `mount --map-users`).
+  SELinux is untouched: one label per view, `:Z` still wrong, `:ro,z` still the
+  shared-media rule. A network filesystem cannot be given a local view; its
+  uid translation belongs to NFSv4 or SMB.
+- **Untested:** no host has created a view yet. The argument order is
+  documented as `id-type:id-mount:id-host:id-range` but reported mirrored on
+  2.42.3 (util-linux#4608), so the first adopter records the order that worked
+  together with the `stat` output. The agent workspace is itself a rootless
+  Podman user namespace, where `chown` to an unmapped id and the idmapped bind
+  both fail, so the test cannot run from here.
+
+## DR-056 | Every workload launcher applies a Landlock domain and fails closed | Proposed | 2026-11-26
+
+- **Context:** the host enables `landlock` at boot (ABI 11, measured from inside
+  a rootless container), SELinux targeted policy leaves `deck`'s own session
+  `unconfined_t`, and none of the root-managed hooks fit the workload path:
+  Quadlet has no Landlock setting, systemd has none either, and the BPF-LSM
+  `RestrictFileSystems=` allow-lists filesystem *types*, not paths. Landlock is
+  the only per-workload containment that needs no root, no policy and no
+  module, that a container can apply for itself, and that cannot be removed
+  from inside — not even as uid 0 in its own user namespace. What decides
+  whether it is worth anything is the failure mode. The kernel keeps the three
+  states apart and checks initialisation *before* the ABI probe
+  (`security/landlock/syscalls.c`): `ENOSYS` when built without
+  `CONFIG_SECURITY_LANDLOCK`, `EOPNOTSUPP` when built but absent from
+  `CONFIG_LSM`/`lsm=` — so even the version query fails — and an ABI number
+  otherwise, with `EINVAL` for rights the ABI does not know. Nothing in the
+  kernel requires that a domain exist, and neither audit records nor
+  tracepoints can report the *absence* of one: a launcher that swallows the
+  error produces a workload that looks confined and is not.
+- **Decision:** every workload launcher applies one Landlock ruleset before
+  `exec`, and "cannot apply" is a startup failure, not a warning: `ENOSYS`,
+  `EOPNOTSUPP` and an ABI older than the rights used are all errors, each
+  reported by name with its fix (build `CONFIG_SECURITY_LANDLOCK=y`; prepend
+  `landlock,` to `CONFIG_LSM` or to `lsm=`). Handled rights are masked to the
+  probed ABI, never assumed. The ruleset handles the whole filesystem surface
+  and grants only the workload's own state directory, its view, and the media
+  it must read; TCP bind/connect only for the ports it serves or uses; unix
+  socket connect only for the sockets it needs, never the session bus by
+  default; signals scoped; device `ioctl` only where required. Capability and
+  namespace restriction are not claimed, because they are ABI 12 and absent
+  from this 7.3 kernel. The domain wraps the workload process — a unit
+  `ExecStart=` prefix or the container entrypoint — and never `podman`/`runc`,
+  because sandboxed threads may not call `mount(2)` or `pivot_root(2)`.
+- **Consequences:** a host that drops `landlock` from `lsm=` now fails its
+  workloads visibly instead of silently relaxing them; the failure is the
+  feature. The domain costs nothing at start-up and stacks under SELinux MCS
+  and the `bpf` LSM, and it is inherited by the whole process tree, so the
+  workload's own children cannot shed it. The cost is a per-workload allowlist
+  that will be wrong the first time: each unit therefore carries a start-up
+  self-test (an access that must be denied, checked before the real work
+  starts) and one deliberate denial recorded at install time, because absence
+  of audit records is not evidence of a domain and `LANDLOCK_ADD_RULE_QUIET`
+  (ABI 10) can hide a real one. `auditd` being enabled and its backlog not
+  full is a prerequisite for trusting the record stream at all.
+- **Untested:** no launcher exists yet. The ABI 11 probe and the errno
+  behaviour were measured in this workspace, but the wrapper is still an open
+  choice (`landlock-restrict`, `landrun`, or a small helper around the
+  `landlock_create_ruleset`/`add_rule`/`restrict_self` calls the kernel
+  documents), and applying a domain to `podman` itself is explicitly out of
+  scope. Do not read this record as a claim that any workload is confined
+  today.
+
+## DR-057 | Storage core: gocryptfs wire format, straight copies, degraded domains, S3 facade | Proposed | 2026-11-28
+
+- **Context:** the storage research had converged on a gocryptfs-shaped crypto
+  layer but still carried two incompatible object formats, per-copy nonces
+  justified by anti-dedupe, HA-style failure domains, a SQLar metadata record,
+  and an rclone-backend facade. The pool is one host with a Btrfs filesystem,
+  not a set of independent Garage nodes.
+- **Decision:** the crypto layer is gocryptfs wire-compatible: 18-byte header,
+  4 KiB blocks with stored per-block nonces, AAD binding block number and file
+  id, a volume-level cipher, and the gocryptfs name transform. Version, Merkle
+  root, signature and policy live in a sidecar manifest. Durability takes
+  opaque bytes, makes straight verified copies counted by distinct declared
+  domain, and uses Garage-style primary/secondary rebalance: keep surplus
+  copies, delete only after the destination is acked and named, and let the
+  scrub own too few, too many and unbalanced. Domains are S3-compatible
+  endpoints: one per single-disk device, or per-disk for direct sync plus a
+  combined endpoint for consumers, as two separate S3 services: an internal
+  sync/repair service for peers and an external consumer service for workloads.
+  The current Btrfs pool stays as-is and is slowly drained into the new schema;
+  the Btrfs drain mechanics are out of scope. Separated hosts are being
+  provisioned but do not exist yet. Independence is graded by an operator tag
+  rule: shared tags between selected `data_dir`s multiply each locator by
+  `0.75 ^ shared_tag_count`, so two disks in one hub count 1.5 effective
+  copies, not 2. Production expects that 1.5 tier today; fake `data_dir`s on
+  lesser devices are for tests and are tagged `test`. This is a permanently
+  degraded Garage: a single device loss must not lose data when K >= 2;
+  `-single` and `-ack1` are the explicit exceptions; host loss is not covered.
+  Metadata, if
+  enabled, is a composefs-shaped object committed through the same ack barrier,
+  deliberately slow, with POSIX metadata compatibility intentionally
+  discouraged. The facade is S3 over durability, with rclone as the mature
+  client; `rclone serve s3` is Experimental, so the small SigV4 subset is ours.
+- **Consequences:** the K-of-N engine and scrub become the first build target;
+  crypto, archive and metadata can be bolted on later only if the manifest
+  already reserves version, root, signature, domain, endpoint, medium,
+  weight/effective count, digest, parity, ack, complete, surplus and epoch
+  fields. `effective_target` may be declared below `copies`; 1.5 is a degraded
+  tier, not `-c2`. No HA is claimed. Two directories in the current Btrfs pool
+  are one domain, and reaching 2.0 effective copies needs a provisioned host
+  or remote provider.
+- **Untested:** no daemon, scrub, domain map or facade exists. The gocryptfs
+  format, PAR2 limits, Garage rebalance behaviour, composefs shape and rclone
+  command statuses were checked against upstream sources; no host was queried.

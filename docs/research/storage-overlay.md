@@ -19,8 +19,8 @@ distributed filesystems are reference only. This one takes three further cuts:
 - **the index may live in a managed store**, provided the provider can neither
   read it nor change it unnoticed — which also removes the hardest single-node
   reliability problem;
-- **FEC is bitrot repair inside a surviving object**, at about 10 % overhead for
-  a 5 % recovery target, computed over the ciphertext so a blind restorer can
+- **FEC is bitrot repair inside a surviving object**, at about 1 % overhead for
+  a 1 % recovery target, computed over the ciphertext so a blind restorer can
   verify it. It is not a space optimisation and it does not replace a copy.
 
 Nothing here was run against a live host. MooseFS claims are from the 4.59.2
@@ -52,7 +52,7 @@ above does not have.
 | rung | workloads | what storage provides | what is **not** needed | cost of granting it anyway |
 | --- | --- | --- | --- | --- |
 | git | code, config, notes, anything text and versioned | a remote: a forge, or a bare repository whose objects live in the object store | object engine, per-file keys, FUSE, uid mapping | a filesystem per repository, snapshots, backup of working trees, and a merge story the tool already had |
-| object | backup agents, sync tools, media pipelines, anything that speaks S3 | one S3-compatible endpoint, a prefix per workload, a KEK per prefix | FUSE, POSIX ACLs, uid/gid, block devices | POSIX emulation, id mapping, and a metadata model for things that only ever did PUT/GET |
+| object | backup agents, sync tools, media pipelines, anything that speaks S3 | one S3-compatible endpoint, a prefix per workload, a volume master key per prefix | FUSE, POSIX ACLs, uid/gid, block devices | POSIX emulation, id mapping, and a metadata model for things that only ever did PUT/GET |
 | files | applications that only know `open`/`read`/`write`: Transmission, Syncthing, media servers, some databases | one FUSE mount per workload, backed by the same object core | block devices, raw partitions, CSI | a block layer, a filesystem, snapshots, and a device lifecycle |
 | block | virtual machines, databases that demand a raw device, a filesystem nested in a container | one LUKS'd LV or zvol bound into the container | CSI, iSCSI, an orchestrator, replication | an entire storage product (Longhorn, Mayastor) plus its control plane |
 
@@ -83,8 +83,8 @@ The earlier draft's wording is kept where it still applies.
 | id | as stated | cheapest form | what is cut |
 | --- | --- | --- | --- |
 | R1 | file-level encryption over plain files | one encrypted object per file plus a per-directory manifest that is itself a plain file | chunk stores, packing, cluster namespace |
-| R2 | per-folder/per-object keys, need-to-know | root key → per-workload KEK → per-object DEK; a local key daemon selects by caller (custody in [key custody](key-custody.md)) | KMS service, per-client agents, network auth |
-| R3 | FEC plus redundant copies | copies across failure domains for availability; per-segment ciphertext digests for identity and repair; PAR2-style parity over the ciphertext (~10 % overhead) for bitrot | EC across servers, rack-aware layout, k+m shard tables |
+| R2 | per-volume keys, need-to-know | one gocryptfs-format master key per volume, wrapped by the offline root key; a local key daemon selects the volume by caller (custody in [key custody](key-custody.md)); a separate trust domain is a separate volume | KMS service, per-client agents, network auth |
+| R3 | FEC plus redundant copies | copies across failure domains for availability; per-segment ciphertext digests for identity and repair; PAR2-style parity over the ciphertext (~1 % overhead) for bitrot | EC across servers, rack-aware layout, k+m shard tables |
 | R4 | restore from alternatives, verifiably | a verifier that walks manifests, checks roots and block hashes, restores any object from any copy, repairs bitrot from its parity, and reports what is unrecoverable | replication topology, per-server chunk maps |
 | R5 | parallel ops over cold cloud and slow USB SMR | two queue classes with per-device concurrency, and one upload/download queue per provider | global scheduler, cluster load balancing |
 | R6 | dynamic expansion and removal | drain a device: copy, verify, wipe; no rebalance across nodes | device removal inside a multi-device filesystem, CRUSH |
@@ -99,9 +99,9 @@ device.
 ## FEC, restated
 
 Two corrections since the first draft. FEC is not a space optimisation: it is
-**bitrot repair inside a surviving object**, at about 10 % overhead for a target
-of about 5 % recoverable, and more parity than that buys nothing because an
-object that has lost more than a few percent of its blocks needs a copy, not
+**bitrot repair inside a surviving object**, at about 1 % overhead for a target
+of about 1 % recoverable, and more parity than that buys nothing because an
+object that has lost more than a percent of its blocks needs a copy, not
 more parity. And the parity is computed over the **ciphertext**, so a restorer
 who holds only the objects and the parity can verify that a repair produced the
 right bytes without ever holding the key.
@@ -110,18 +110,19 @@ right bytes without ever holding the key.
 | --- | --- | --- |
 | availability | copies in independent failure domains | which copy is correct |
 | integrity | authenticated ciphertext (keyed) plus per-segment ciphertext digests (keyless) | which segment is bad, without the key |
-| bitrot repair | PAR2/PAR3 parity over the ciphertext, ~10 % overhead | a deleted or largely missing object |
-| space | nothing — parity costs 10 %, a second copy costs 100 % | any of the above |
+| bitrot repair | PAR2 parity over the ciphertext, ~1 % overhead | a deleted or largely missing object |
+| space | nothing — parity costs ~1 %, a second copy costs 100 % | any of the above |
 
 How it works, and what it does not do:
 
 - PAR2 splits an object into fixed blocks, hashes every block and the file,
   and adds recovery blocks. `verify` names the bad blocks without the key;
   `repair` reconstructs as many blocks as there are recovery blocks.
-- 10 % overhead means at most 10 % of the blocks are recoverable. The design
-  target is 5 %, leaving margin for parity that itself rots and for the blocks
-  a repair consumes. A wholly missing object needs 100 % parity, which is why
-  a second copy is cheaper than trying to encode one.
+- 1 % overhead means at most 1 % of the blocks are recoverable, and that is the
+  design target: flips are assumed to be rare. Parity that itself rots is
+  regenerated by the scrub job, not paid for with permanent margin. A wholly
+  missing object needs 100 % parity, which is why a second copy is cheaper than
+  trying to encode one.
 - Block size is the granularity of the waste: 64–256 KiB keeps a single bad
   byte from condemning much data, while PAR2's per-file block limit (32768)
   sets the floor for very large objects — a 1 GiB object is 4096 blocks at
@@ -136,9 +137,11 @@ How it works, and what it does not do:
   specification with better hashing but thinner tooling. The contract names
   the properties, not the binary.
 
-It does not replace replication. Ten percent parity inside one host is one
-failure domain: a lost device takes the object and its parity together, and a
-copy is still the only thing that survives that. The composition is:
+It does not replace replication. Parity inside one host is one failure domain:
+a lost device takes the object and its parity together, and a copy is still the
+only thing that survives that. The write barrier acknowledges only the copies
+that exist (`-ack<K>` in the sharing note); the remaining copies are made by a
+background scrub job and the gap is recorded, never hidden. The composition is:
 **copies for availability, authenticated ciphertext for integrity, PAR2 for
 bitrot, and no erasure coding across domains.**
 
@@ -240,11 +243,11 @@ The reference systems are specifications to lift, not products to deploy.
 | capability = key | Tahoe-LAFS | keep the model; implement as a wrapped DEK |
 | hot copies, background EC on warm data | SeaweedFS `README` | keep the transition; cut the cluster |
 | EC pools with `deviceClass` selection (hdd/ssd/nvme) and a replicated metadata pool | Ceph via Rook | keep the shape; too heavy to run here, and its EC needs OSDs across failure domains |
-| a layout of zones, capacities and weights with a resync protocol — **and an explicit refusal of EC because it complicates placement** | Garage | keep the layout/resync model; note the opposite choice on EC |
+| zones, capacities, primary/secondary `data_dir` placement, lazy/active resync, and an explicit refusal of EC because it complicates placement | Garage | keep the placement and rebalance model; use it for the scrub. Garage counts nodes/zones as domains; here a `data_dir` is a promised device-level domain on one host |
 | encrypted content-addressed packs with index, verify and prune | restic `doc/design.rst` | adopt as a component for cold data |
 | FEC as ordinary files needing no daemon | par2 | adopt over the ciphertext for `-fec` folders and cold packs |
 | verified append-only history | immudb, Trillian, Rekor | adopt as the tamper-evidence model for the index |
-| file-level AEAD and name encryption behind FUSE | gocryptfs | adopt the block format and the per-block failure behaviour, not the volume-master-key model |
+| file-level AEAD and name encryption behind FUSE | gocryptfs | adopt the block format, per-block failure behaviour and volume-master-key model; a stock mount is the validation reader |
 
 Cut from the reference models entirely: master/chunkserver/volume-server
 processes, wire protocols, sessions, export authentication, rack topology,
@@ -252,10 +255,20 @@ leader election, cluster membership, and every HA mechanism whose failure mode
 is a network partition.
 
 Two of these are worth a sentence. Garage is the best prior art for *placement
-across heterogeneous media* — a layout with zones, capacities and weights, and
-a block-resync protocol — and it deliberately refuses erasure coding because
-coding makes placement and synchronisation harder. That is the honest cost of
-erasure coding, and this design takes only the much smaller cost of PAR2 bitrot
+across heterogeneous media* — zones, capacities, and a primary/secondary
+`data_dir` scheme with lazy and active rebalancing — and it deliberately
+refuses erasure coding because coding makes placement and synchronisation
+harder. Its rebalance rule is the one this design wants: write and verify the
+new copy first, keep the old one as surplus, then delete the surplus only after
+the new location is committed. Garage's own redundancy is across nodes/zones;
+this pool is deliberately a **permanently degraded Garage**: the existing
+Btrfs pool stays as it is and is slowly drained into the new schema, while new
+domains arrive as S3-compatible endpoints on hosts being provisioned — one
+domain for a single disk, or per-disk domains for direct sync plus a combined
+domain for consumers. Copies are graded by a correlation matrix, so two disks
+on one host are worth less than two independent hosts. A single device loss is
+survivable but a host loss is not. Garage's refusal of EC is the honest cost
+of erasure coding; this design takes only the much smaller cost of PAR2 bitrot
 parity. Rook is the best prior art for the *whole policy stack* (EC pools,
 device classes, object store, replicated metadata), and it needs a Kubernetes
 cluster and OSDs in separate failure domains — which is the same "five distinct
@@ -270,15 +283,20 @@ them creates two commit points for one decision.
 
 | piece | job | smallest implementation |
 | --- | --- | --- |
-| object format | one file → header + ciphertext (+ optional PAR2 set) + manifest entry | versioned header, AEAD with AAD binding id/version/segment index and count/name/length, Merkle root over segment ciphertext digests |
+| object format | one file → gocryptfs header + 4 KiB ciphertext blocks (+ optional PAR2 set) + sidecar manifest | per-block nonce stored in the block, AAD binds block number and file id; version, Merkle root, signature and policy live in the manifest |
 | index | resolve object, copies, keys, state | SQLite cache over manifests; optionally replicated encrypted to a managed store |
-| key daemon | hold the root key, unwrap KEKs, select by caller | systemd service, credential-loaded root key, unix socket, uid check |
-| backends | read/write on each medium | adapter per class: local dir, USB/SMR append-only pack, S3-compatible, cold |
+| key daemon | hold the root key, unwrap volume keys, select by caller | systemd service, credential-loaded root key, unix socket, uid check |
+| backends | read/write on each medium | two classes for v1: file-backed `data_dir` on local devices, and cloud object storage as the cold tier; USB/SMR append-only pack stays a policy on the file class |
 | durability | copies, parity, placement, tier, drain, verify, repair | a policy per directory; a placement table; the PAR2 codec as a library; a timer job that reports like `restic check --read-data` |
 
 Fronts, each enabled only when a rung exists: an S3-compatible endpoint for
 `object`, a FUSE mount for `files`, a LUKS'd LV/zvol for `block`, and nothing at
-all for `git` (a bare repository in a bucket is enough).
+all for `git` (a bare repository in a bucket is enough). A WebDAV facade is an
+optional fallback for clients that cannot speak the bucket API; it is another
+adapter over the same durability layer, not a second storage system. The
+bucket front's `PUT` is its commit boundary and carries the same honest
+`acked K/N` state that `fsync` carries on the mount, as detailed in the
+[sharing and durability note](sharing-and-durability.md).
 
 The data path is short and testable:
 
@@ -330,7 +348,7 @@ partitions, no split brain, no stale caches.
 
 | cut | removes | costs | verdict |
 | --- | --- | --- | --- |
-| Btrfs multi-device RAID1c2 → one filesystem per device | degraded mounts, `btrfs device remove`, ENOSPC on rebalance, USB correlation | placement and copies move up | take it |
+| Btrfs multi-device RAID1 (two copies) → one filesystem per device | degraded mounts, `btrfs device remove`, ENOSPC on rebalance, USB correlation | placement and copies move up | drain, do not convert in place: the current pool stays and is slowly emptied; new domains are S3 endpoints on provisioned hosts |
 | LUKS on media that already holds only ciphertext | the unlock/park lifecycle, the Infisical fetch, the member sweep | one defence-in-depth layer if the object layer has a bug | take it for cloud and cold; keep it on hot local disks |
 | per-workload key agents → one key daemon | N services, N sockets, N upgrades | one process holds every KEK | take it |
 | EC across latency domains → parity per object, copies across domains | repair reads from cold storage | cloud stores a full copy, not a share | take it |
@@ -383,7 +401,7 @@ Most of R1–R5 is available today from mature parts, arranged along the ladder:
 | git | a forge, or a bare repo in a bucket | integrity, versioning, review | large binaries (git LFS pushes them to `object`) |
 | object | restic to two backends; rclone to two providers | encrypted packs, index, `check --read-data`, prune, per-file restore | live POSIX, per-object bitrot parity |
 | object, cold | par2 over the ciphertext | repair and verification without a daemon or the key | batch, offline, no placement |
-| files | one gocryptfs mount per workload, key in a systemd credential | per-file AEAD, encrypted names, kernel uid checks | one key per mount, no markers, no parity, no per-object keys, structure leaks |
+| files | one gocryptfs mount per workload, key in a systemd credential | per-file AEAD, gocryptfs names, kernel uid checks | one volume key per mount, no markers, no parity, no per-object keys, structure leaks |
 | block | a LUKS'd LV or zvol bound into the container | a raw device without a storage product | snapshots, replication |
 | index | the manifests plus a local SQLite cache; optionally replicated encrypted to a managed store | a rebuildable index, offsite durability | server-side search over plaintext |
 
@@ -516,12 +534,14 @@ rebuilt without the key.
    therefore a TEE with attestation) required?
 4. Which failure domains exist — disks, controllers/hubs, hosts, providers —
    and how many may fail at once?
-5. Is host root inside the threat model? If yes, per-workload keys protect
+5. Is host root inside the threat model? If yes, per-volume keys protect
    against the provider and a stolen disk only. Settled for this pool in the
    [VM note](microvm-composition.md): the host is trusted on purpose, and
    inspecting a guest is a feature.
 6. How long may a cold read block, and is a two-step `recall` acceptable?
-7. Is deduplication wanted? It conflicts with per-workload keys.
+7. Is deduplication wanted? Cross-domain dedup is forbidden by the domain
+   promise, not by ciphertext difference: copies are byte-identical on purpose
+   and counted by locator. See the sharing note.
 8. Does any workload actually need `block`? If none does, Longhorn and Mayastor
    leave the document entirely.
 
