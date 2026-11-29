@@ -2,7 +2,7 @@
 id: dr-023
 type: decision-log
 status: deprecated
-title: "DR-023 (superseded) — Win32 artifact resolution: mise's Windows data dir (`%LOCALAPPDATA%\mise`)"
+title: "DR-023 (superseded) — Win32 artifact resolution: mise's Windows data dir (`%LOCALAPPDATA%\\mise`)"
 parent: index
 decided: "2026-07"
 references: [dr-022, dr-038]

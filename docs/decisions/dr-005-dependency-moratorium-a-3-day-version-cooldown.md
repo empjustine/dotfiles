@@ -2,7 +2,7 @@
 id: dr-005
 type: decision-log
 status: active
-title: "DR-005 — "Dependency moratorium": a 3-day version cooldown"
+title: 'DR-005 — "Dependency moratorium": a 3-day version cooldown'
 parent: index
 decided: "2025-12-02"
 references: [dr-038]
