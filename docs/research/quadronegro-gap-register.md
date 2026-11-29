@@ -30,7 +30,7 @@ belongs (a DR for a decision, the owning note for a fact).
 
 ## Settled so far
 
-Five entries now carry an owner's answer rather than a proposal:
+Three entries now carry an owner's answer rather than a proposal:
 
 - **M1** — the pool is mounted continuously; maintenance is an explicit event that
   starts by stopping the writers. Recorded in
@@ -41,16 +41,16 @@ Five entries now carry an owner's answer rather than a proposal:
   `config/quadronegro/README.md`.
 - **M5, A9, A15** — payload names and their subid/subgid slices are derived from
   the androidfied profile work rather than kept in a ledger. Recorded in the same
-  README.
+  README, and **deferred with the rest of the POSIX layer**: the pool's core is
+  object storage with an S3 facade (DR-057) and publishes no mountpoint, so the
+  rule describes a layer nobody has built. It stays in *Deferred to a compatibility
+  layer* as reference, not as work.
 
-Each stays in the list while what it leaves unowned is open, which is why five of
+Each stays in the list while what it leaves unowned is open, which is why two of
 them read `partial` rather than settled: M1 because five code and declarative
 statements still print the boot reading it retires — the deploy's header, the
-deploy's printed next steps, two example units and a renderer comment — M2 because
-machinery for the path nobody is taking is still there to delete, M5 because its
-rule disagrees with the declaration format and with two notes that spell the range
-by hand, and A9 and A15 because they wait on that same rule being enforced
-somewhere.
+deploy's printed next steps, two example units and a renderer comment — and M2
+because machinery for the path nobody is taking is still there to delete.
 
 ## How to read an entry
 
@@ -352,123 +352,6 @@ One of them should then be deleted.
 **Start** `now` for the choice, since the renderer's `users` shape is already a
 working precedent to compare against; the code waits on the choice.
 
-### M5. The uid/subid ledger has two incompatible shapes · partial
-
-**Where**
-[workload-provisioning.md › The shape of the answer](workload-provisioning.md#the-shape-of-the-answer),
-[workload-provisioning.md › The declaration](workload-provisioning.md#the-declaration),
-[workload-provisioning.md › What has to be built, and what must not be](workload-provisioning.md#what-has-to-be-built-and-what-must-not-be),
-`bin/quadronegro-render.py:174-215`,
-[README.md › Payload users](../../config/quadronegro/README.md#payload-users),
-`~/agentcontainer/androidfied-bazzite/android-user-create-example.sh`,
-`~/agentcontainer/docs/d252-androidfied-bazzite.md:110`.
-
-**What** Two ledgers, both unimplemented. The provisioning note wants
-`"subid": "auto"` resolved against "a JSON file with the assigned numbers,
-checked for collisions and never decremented"; the README wanted the number
-written into the declaration by hand, with the renderer refusing an overlap
-("Subid ranges are a ledger: allocated once, never reused"). The renderer
-implements only the second, and would reject `"subid": "auto"` outright
-(`require(subid, "start", …, int)`). Neither shape had a file, a writer or a
-free-list query.
-
-**Settled (owner, this session): neither — derive it from the uid**, and take
-the `subuid` **and** `subgid` slice from Fedora's rootless container range. The
-reference is the androidfied-bazzite profile work, whose script computes
-`(10301 - 1000) * 65536 + 524288` for `u0_a301` and whose `d252` note states the
-policy: "Fedora's `useradd` assigns each account a 65536-range subuid/subgid
-slice automatically, so podman rootless works in a fresh profile out of the box."
-
-That reference formula is the one the tree adopts; an earlier draft of this entry
-rejected it on a wrong reading, and the correction is worth keeping because the two
-numbers are easy to confuse (owner, on `userdbctl`'s output: *"where does the much
-smaller 600100000 comes from?"*):
-
-- **systemd's container uid window**: `userdbctl` reports `524288`–`1879048191`,
-  i.e. `CONTAINER_UID_BASE_MIN 0x00080000`–`CONTAINER_UID_BASE_MAX 0x6FFFFFFF`,
-  and a container's 65536-aligned uid base has to sit inside it. It never binds
-  here: the naming rule's largest uid, 19999, derives `0x4A3F0000`, and the window
-  would only be reached at uid 29663 — half again as far out as the naming rule's
-  largest uid — so the window is a fact about the arithmetic, not a bound on it.
-- **`SUB_UID_MAX 600100000` is not a limit at all**: it is shadow-utils' automatic
-  allocation ceiling in `/etc/login.defs`, in the same block as `UID_MIN 1000` /
-  `UID_MAX 60000`, and it bounds what `useradd` will *pick*, not what an
-  `/etc/subuid` line may say. Podman reads the file and never consults it.
-
-So the rule is:
-
-- name `u0_a<NNN>`, uid `10000 + NNN`, with **200 ≤ NNN ≤ 9999** — so payload uids
-  run `10200`–`19999`. Android numbers app ids from 10000, so `u0_a1`…`u0_a199`
-  exist there; here they are **reserved**, because the slices they would derive
-  land on `useradd`'s own grid (below).
-- `start = 524288 + (uid - 1000) * 65536`, `count` 65536, for **both**
-  `/etc/subuid` and `/etc/subgid` — so `u0_a200` takes `603455488` and `u0_a301`
-  takes `610074624`, the number the reference script itself computes.
-- and nothing else: the two windows above are satisfied by construction for every
-  uid the name rule allows, so neither of them is the rule's bound and the rule
-  needs no third clause.
-
-That makes the range a pure function of the uid: no ledger file, no `"auto"` to
-resolve, no collisions inside the declaration (the renderer rejects a duplicate
-uid), and no drift when entries are added, removed or reordered. Indexing from uid
-1000 rather than from the payload block's base is also the better of the two:
-block-indexed, every payload would sit inside the band `useradd` draws from
-(`u0_a200` at `13631488`, the 201st slot on that grid), while indexed from 1000
-the **lowest valid** payload is `603455488` and already above `SUB_UID_MAX 600100000`
-— no valid payload can meet a login account's slice, however many accounts the host
-grows.
-
-The reserved names are what that argument needs to stay true: `u0_a0` is
-`590348288` and `u0_a148` is `600047616`, the last slice `useradd` can still pick.
-Those 149 names (uids 10000–10148) are exactly the band the rule reserves: created
-anyway, they would share the grid with the host's accounts and only the account
-count would keep them apart (~9000 accounts to meet `u0_a0`). From `u0_a149` up the
-slices start at `600113152`, past `SUB_UID_MAX`, and the two allocations cannot meet
-however many accounts the host grows. Nothing refuses the reserved band: the
-renderer validates the uid's *magnitude* (1000–59999) and `USER_RE` as a plain
-login name, but never compares `NNN` with the uid, so `u0_a0` at uid 10000 — or
-`u0_a20000` at uid 30000 — renders without complaint.
-
-**And it falsified the example that was there.** The README's illustration used
-`"start": 524288`, which is uid 1000's own slice — the operator's — so the first
-payload user would have taken the login account's rootless range. Corrected to
-`603455488` in `config/quadronegro/README.md`, where the rule and both windows now
-live.
-
-**Still open** (why this is `partial`, not `resolved`): the renderer requires a
-literal `{start, count}` and has no derivation, so the declaration format and the
-rule disagree until one of them moves; and four cases no check covers — a range
-already in the host's `/etc/subuid` for a foreign user; reuse of a uid whose payload
-was deleted (the derived range comes back with it, which is the one "never reused"
-case the arithmetic cannot see); the **reserved band**, since nothing compares
-`NNN` with the uid, so `u0_a0` at uid 10000 is accepted and its slice lands on
-`useradd`'s grid; and the name rule itself, since `u0_a20000` at uid 30000 is also
-accepted and derives `0x71500000`, outside the container window the rule assumed
-nobody could leave. Nothing in the tree refuses either range the name rule rules
-out.
-
-**And the rule contradicts two documents that were not touched.**
-[multi-uid-data-access.md › Idmapped views over subuid plumbing](multi-uid-data-access.md#idmapped-views-over-subuid-plumbing)
-and
-[workload-provisioning.md › Worked example: promnesia](workload-provisioning.md#worked-example-promnesia)
-both write
-`u0_a200:524288:65536` (the second as `promnesia:524288:65536`), and the former
-builds a worked example on that base: "gid 3003 in the namespace of the worked
-example (`u0_a200`, block `524288:65536`) is on disk `524288 + 3003 = 527291`"
-(`:400-403`). Under the derived rule the same id pair is at
-`603455488 + 3003 = 603458491`, so that arithmetic — the note's proof that a
-`views/` bind mount maps without `podman unshare` — is right in method and wrong
-in number. Left uncorrected like the rest of this register, but it is a real
-contradiction between the two notes and the README rule, not a gap.
-
-**Settled by** Whether the renderer accepts `"subid": "derived"` (or omits the
-field) and computes it, or the README's rule stays prose that a human applies;
-whether `deploy-system.sh` grows a check against the host's existing `/etc/subuid`;
-and whether the renderer starts comparing `NNN` with the uid — the only check that
-would refuse both renderings the entry's unchecked cases rest on.
-
-**Start** `now`; it is one branch in the renderer's member loop.
-
 ### M6. Five assert kinds the notes use do not exist in the assert library · open
 
 **Where**
@@ -767,65 +650,6 @@ the targets stay examples and `deploy-system.sh` should not install the park uni
 
 **Start** `now` — this is a naming-and-scope decision, not new design.
 
-### A7. Three directory layouts for the pool's payload data · open
-
-**Where** `config/quadlet/syncthing-data.volume:16` and siblings
-(`/var/mnt/quadronegro/var/lib/<name>`),
-[workload-provisioning.md › Worked example: promnesia](workload-provisioning.md#worked-example-promnesia)
-(`/var/mnt/quadronegro/workloads/<name>`),
-[multi-uid-data-access.md › Idmapped views over subuid plumbing](multi-uid-data-access.md#idmapped-views-over-subuid-plumbing),
-[multi-uid-data-access.md › and gid together, so neither side is left at overflow](multi-uid-data-access.md#and-gid-together-so-neither-side-is-left-at-overflow)
-(`/var/mnt/quadronegro/views/<name>`).
-
-**What** Three top-level layouts coexist: `var/lib/<name>` (what the four Quadlet
-volumes bind), `workloads/<name>` (what the provisioning note's tmpfiles create
-and its asserts check), `views/<name>` (what the multi-uid note's idmapped views
-mount). `views/` is plausibly the view layer over `workloads/`, but `var/lib/`
-is a third place and only the Quadlet files use it.
-
-**Settled by** The layout, written once in the pool README, with the three
-consumers pointing at it.
-
-**Start** `now`; then the Quadlet `Device=` lines follow.
-
-### A8. Payload homes: `/var/home/<name>` or `/var/lib/workloads/<name>` · open
-
-**Where** `bin/quadronegro-render.py:184-190`,
-[README.md › Payload users](../../config/quadronegro/README.md#payload-users),
-[workload-isolation-and-egress.md › Minimum steps to start isolating](workload-isolation-and-egress.md#minimum-steps-to-start-isolating).
-
-**What** The renderer refuses any home that is not `/var/home/<name>` or
-`/home/<name>`, and the README gives the reason (the pool is never a home, so a
-parked disk cannot take logind down). The isolation note's `sysusers.d` line
-gives the workload user the home `/var/lib/workloads/u0_syncthing`, which the
-renderer would reject. Both cannot be the rule; the renderer's reason is the
-stronger one, but the isolation note is what a workload implementer reads.
-
-**Settled by** The home path for payload users, recorded in one place, with the
-isolation note's example corrected.
-
-**Start** `now`.
-
-### A9. `"subid": "auto"` or a hand-written range · partial
-
-**Where**
-[workload-provisioning.md › The declaration](workload-provisioning.md#the-declaration),
-[workload-provisioning.md › What has to be built, and what must not be](workload-provisioning.md#what-has-to-be-built-and-what-must-not-be),
-`bin/quadronegro-render.py:196-215`,
-[README.md › The name and the range are both derived](../../config/quadronegro/README.md#the-name-and-the-range-are-both-derived).
-
-**What** The provisioning note's declaration uses `"subid": "auto"` and delegates
-allocation to a ledger; the renderer requires `{"start": int, "count": int}` and
-rejects a string with a type error the author will read as a bug. M5 settles what
-the numbers mean — derived from the uid — but leaves the syntax split: the
-provisioning note still shows `"auto"`, which the renderer still refuses.
-
-**Settled by** M5's implementation branch: if the renderer derives, "auto" is the
-natural spelling; if a human applies the rule, the note's example has to show the
-computed pair.
-
-**Start** `now` — it is a one-line change to whichever document loses.
-
 ### A10. `extdisk` is an example tag, not the pool's lock · open
 
 **Where** `config/upkeep/jobs.json:1-9` (`"extdisk": 2`),
@@ -932,36 +756,6 @@ the literal with a comment) or a variable (then derive the name and let the
 renderer's own tests cover a renamed mount point).
 
 **Start** `now` — it is a one-line change plus a test, whichever way it goes.
-
-### A15. The `u0_` prefix and the uid range have no definition · partial
-
-**Where** [README.md › Payload users](../../config/quadronegro/README.md#payload-users)
-(`u0_a200` / uid 10200),
-[workload-isolation-and-egress.md › Minimum steps to start isolating](workload-isolation-and-egress.md#minimum-steps-to-start-isolating)
-(`u0_syncthing` / 10201),
-[workload-provisioning.md › Worked example: promnesia](workload-provisioning.md#worked-example-promnesia)
-(`promnesia` / 10204),
-`bin/quadronegro-render.py:174-179` (uid range 1000-59999, `USER_RE`).
-
-**What** Three payload users, two conventions: `u0_a200` (with `u0_syncthing`
-beside it) and a bare `promnesia`. The `u0_` prefix is Android's `u0_a…`, which
-`docs/research/multi-uid-data-access.md` uses as its model, and nothing said so.
-
-**Settled (M5):** `u0_a<NNN>` for an Android-shaped payload uid, `10000 + NNN` with
-`200 ≤ NNN ≤ 9999` (uids `10200`–`19999`), and the uid picks the subid range
-arithmetically. So the prefix is load-bearing — it is the uid block, not
-decoration — the range belongs to the rule rather than to the renderer's
-1000–59999, and the examples are now wrong in a specific way: `u0_syncthing` fits
-no block, and `promnesia` carries no block at all.
-
-**Still open:** whether a payload that is *not* app-shaped gets a second family
-(`u0_s…` for services?) or all payloads take `u0_a<NNN>` regardless, and whether
-the uids already cited in the notes (10201, 10204) are grandfathered or renamed.
-
-**Settled by** Renaming or keeping those two examples, which is one paragraph in
-whichever note owns each, and the renderer's `USER_RE` if a second family appears.
-
-**Start** `now`.
 
 ## Over-defined
 
@@ -1208,11 +1002,12 @@ one job at a time, the tag says two.
 
 ### X7. `"subid": "auto"` versus a required `{start, count}` · open
 
-See M5/A9. The renderer's type error is the contradiction surfaced as a crash.
+See M5/A9, both in *Deferred to a compatibility layer*. The renderer's type error
+is the contradiction surfaced as a crash.
 
 ### X8. Payload home on `/var/home` versus `/var/lib/workloads` · open
 
-See A8.
+See A8, in *Deferred to a compatibility layer*.
 
 ### X9. `declarative-poc.json` is a fixture and a proposal · open
 
@@ -1346,6 +1141,239 @@ carries zsh, or the skip is promoted to a warning line the gate surfaces.
 **Start** `now` (one-line change), or never, if the skip line is considered
 enough.
 
+## Deferred to a compatibility layer
+
+The pool's storage core is object storage with an S3 consumer facade: DR-057
+makes gocryptfs-wire-compatible durability the core and the facade S3 over it,
+with POSIX metadata compatibility *intentionally discouraged*. The workload side
+has moved the same way — the androidfied profile dropped its visible mountpoints
+from the initial specification — so **the pool publishes no mountpoint**: nothing
+reaches it through a path, and a workload that needs one mounts it itself. Any
+compatibility layer that later offers POSIX semantics is unbuilt, unproposed and
+unpromised.
+
+Everything below assumes that layer, so none of it is an implementation problem
+today. The entries stay because the arithmetic was expensive to get right (M5 took
+three wrong turns) and because a compat layer should not have to rediscover it —
+not because anything here blocks the pool from working. Nor does moving them change
+their status: `open` and `partial` mean what they say, and what each one leaves
+unowned is a compat layer's problem whenever it is built.
+
+### M5. The uid/subid ledger has two incompatible shapes · partial
+
+**Where**
+[workload-provisioning.md › The shape of the answer](workload-provisioning.md#the-shape-of-the-answer),
+[workload-provisioning.md › The declaration](workload-provisioning.md#the-declaration),
+[workload-provisioning.md › What has to be built, and what must not be](workload-provisioning.md#what-has-to-be-built-and-what-must-not-be),
+`bin/quadronegro-render.py:174-215`,
+[README.md › Payload users](../../config/quadronegro/README.md#payload-users),
+`~/agentcontainer/androidfied-bazzite/android-user-create-example.sh`,
+`~/agentcontainer/docs/d252-androidfied-bazzite.md:110`.
+
+**What** Two ledgers, both unimplemented. The provisioning note wants
+`"subid": "auto"` resolved against "a JSON file with the assigned numbers,
+checked for collisions and never decremented"; the README wanted the number
+written into the declaration by hand, with the renderer refusing an overlap
+("Subid ranges are a ledger: allocated once, never reused"). The renderer
+implements only the second, and would reject `"subid": "auto"` outright
+(`require(subid, "start", …, int)`). Neither shape had a file, a writer or a
+free-list query.
+
+**Settled (owner, this session): neither — derive it from the uid**, and take
+the `subuid` **and** `subgid` slice from Fedora's rootless container range. The
+reference is the androidfied-bazzite profile work, whose script computes
+`(10301 - 1000) * 65536 + 524288` for `u0_a301` and whose `d252` note states the
+policy: "Fedora's `useradd` assigns each account a 65536-range subuid/subgid
+slice automatically, so podman rootless works in a fresh profile out of the box."
+
+That reference formula is the one the tree adopts; an earlier draft of this entry
+rejected it on a wrong reading, and the correction is worth keeping because the two
+numbers are easy to confuse (owner, on `userdbctl`'s output: *"where does the much
+smaller 600100000 comes from?"*):
+
+- **systemd's container uid window**: `userdbctl` reports `524288`–`1879048191`,
+  i.e. `CONTAINER_UID_BASE_MIN 0x00080000`–`CONTAINER_UID_BASE_MAX 0x6FFFFFFF`,
+  and a container's 65536-aligned uid base has to sit inside it. It never binds
+  here: the naming rule's largest uid, 19999, derives `0x4A3F0000`, and the window
+  would only be reached at uid 29663 — half again as far out as the naming rule's
+  largest uid — so the window is a fact about the arithmetic, not a bound on it.
+- **`SUB_UID_MAX 600100000` is not a limit at all**: it is shadow-utils' automatic
+  allocation ceiling in `/etc/login.defs`, in the same block as `UID_MIN 1000` /
+  `UID_MAX 60000`, and it bounds what `useradd` will *pick*, not what an
+  `/etc/subuid` line may say. Podman reads the file and never consults it.
+
+So the rule is:
+
+- name `u0_a<NNN>`, uid `10000 + NNN`, with **200 ≤ NNN ≤ 9999** — so payload uids
+  run `10200`–`19999`. Android numbers app ids from 10000, so `u0_a1`…`u0_a199`
+  exist there; here all 200 of them are **reserved** and nothing may be created
+  below `u0_a200` — partly because the first 149 (`u0_a0`…`u0_a148`) would derive
+  slices on `useradd`'s own grid (below).
+- `start = 524288 + (uid - 1000) * 65536`, `count` 65536, for **both**
+  `/etc/subuid` and `/etc/subgid` — so `u0_a200` takes `603455488` and `u0_a301`
+  takes `610074624`, the number the reference script itself computes.
+- and nothing else: the two windows above are satisfied by construction for every
+  uid the name rule allows, so neither of them is the rule's bound and the rule
+  needs no third clause.
+
+That makes the range a pure function of the uid: no ledger file, no `"auto"` to
+resolve, no collisions inside the declaration (the renderer rejects a duplicate
+uid), and no drift when entries are added, removed or reordered. Indexing from uid
+1000 rather than from the payload block's base is also the better of the two:
+block-indexed, every payload would sit inside the band `useradd` draws from
+(`u0_a200` at `13631488`, the 201st slot on that grid), while indexed from 1000
+the **lowest valid** payload is `603455488` and already above `SUB_UID_MAX 600100000`
+— no valid payload can meet a login account's slice, however many accounts the host
+grows.
+
+The reserved names are what that argument needs to stay true: `u0_a0` is
+`590348288` and `u0_a148` is `600047616`, the last slice `useradd` can still pick.
+Those 149 names (uids 10000–10148) are exactly the band the rule reserves: created
+anyway, they would share the grid with the host's accounts and only the account
+count would keep them apart (~9000 accounts to meet `u0_a0`). From `u0_a149` up the
+slices start at `600113152`, past `SUB_UID_MAX`, and the two allocations cannot meet
+however many accounts the host grows. Nothing refuses the reserved band: the
+renderer validates the uid's *magnitude* (1000–59999) and `USER_RE` as a plain
+login name, but never compares `NNN` with the uid, so `u0_a0` at uid 10000 — or
+`u0_a20000` at uid 30000 — renders without complaint.
+
+**And it falsified the example that was there.** The README's illustration used
+`"start": 524288`, which is uid 1000's own slice — the operator's — so the first
+payload user would have taken the login account's rootless range. Corrected to
+`603455488` in `config/quadronegro/README.md`, where the rule and both windows now
+live.
+
+**Still open** (why this is `partial`, not `resolved`): the renderer requires a
+literal `{start, count}` and has no derivation, so the declaration format and the
+rule disagree until one of them moves; and four cases no check covers — a range
+already in the host's `/etc/subuid` for a foreign user; reuse of a uid whose payload
+was deleted (the derived range comes back with it, which is the one "never reused"
+case the arithmetic cannot see); the **reserved band**, since nothing compares
+`NNN` with the uid, so `u0_a0` at uid 10000 is accepted and its slice lands on
+`useradd`'s grid; and the name rule itself, since `u0_a20000` at uid 30000 is also
+accepted and derives `0x71500000`, outside the container window the rule assumed
+nobody could leave. Nothing in the tree refuses either range the name rule rules
+out.
+
+**And the rule contradicts two documents that were not touched.**
+[multi-uid-data-access.md › Idmapped views over subuid plumbing](multi-uid-data-access.md#idmapped-views-over-subuid-plumbing)
+and
+[workload-provisioning.md › Worked example: promnesia](workload-provisioning.md#worked-example-promnesia)
+both write
+`u0_a200:524288:65536` (the second as `promnesia:524288:65536`), and the former
+builds a worked example on that base: "gid 3003 in the namespace of the worked
+example (`u0_a200`, block `524288:65536`) is on disk `524288 + 3003 = 527291`"
+(`:400-403`). Under the derived rule the same id pair is at
+`603455488 + 3003 = 603458491`, so that arithmetic — the note's proof that a
+`views/` bind mount maps without `podman unshare` — is right in method and wrong
+in number. Left uncorrected like the rest of this register, but it is a real
+contradiction between the two notes and the README rule, not a gap.
+
+**Settled by** Whether the renderer accepts `"subid": "derived"` (or omits the
+field) and computes it, or the README's rule stays prose that a human applies;
+whether `deploy-system.sh` grows a check against the host's existing `/etc/subuid`;
+and whether the renderer enforces the name range itself — refusing any `NNN`
+outside `200 ≤ NNN ≤ 9999`, which is the only check that refuses both renderings
+the entry's unchecked cases rest on (comparing `NNN` with the uid would refuse
+neither: `u0_a0` at uid 10000 and `u0_a20000` at uid 30000 both satisfy
+`uid = 10000 + NNN`).
+
+**Start** once a compatibility layer exists — otherwise it is one branch in the
+renderer's member loop that nothing calls.
+
+### A9. `"subid": "auto"` or a hand-written range · partial
+
+**Where**
+[workload-provisioning.md › The declaration](workload-provisioning.md#the-declaration),
+[workload-provisioning.md › What has to be built, and what must not be](workload-provisioning.md#what-has-to-be-built-and-what-must-not-be),
+`bin/quadronegro-render.py:196-215`,
+[README.md › The name and the range are both derived](../../config/quadronegro/README.md#the-name-and-the-range-are-both-derived).
+
+**What** The provisioning note's declaration uses `"subid": "auto"` and delegates
+allocation to a ledger; the renderer requires `{"start": int, "count": int}` and
+rejects a string with a type error the author will read as a bug. M5 settles what
+the numbers mean — derived from the uid — but leaves the syntax split: the
+provisioning note still shows `"auto"`, which the renderer still refuses.
+
+**Settled by** M5's implementation branch: if the renderer derives, "auto" is the
+natural spelling; if a human applies the rule, the note's example has to show the
+computed pair.
+
+**Start** once a compatibility layer exists — it is a one-line change to whichever
+document loses.
+
+### A15. The `u0_` prefix and the uid range have no definition · partial
+
+**Where** [README.md › Payload users](../../config/quadronegro/README.md#payload-users)
+(`u0_a200` / uid 10200),
+[workload-isolation-and-egress.md › Minimum steps to start isolating](workload-isolation-and-egress.md#minimum-steps-to-start-isolating)
+(`u0_syncthing` / 10201),
+[workload-provisioning.md › Worked example: promnesia](workload-provisioning.md#worked-example-promnesia)
+(`promnesia` / 10204),
+`bin/quadronegro-render.py:174-179` (uid range 1000-59999, `USER_RE`).
+
+**What** Three payload users, two conventions: `u0_a200` (with `u0_syncthing`
+beside it) and a bare `promnesia`. The `u0_` prefix is Android's `u0_a…`, which
+`docs/research/multi-uid-data-access.md` uses as its model, and nothing said so.
+
+**Settled (M5):** `u0_a<NNN>` for an Android-shaped payload uid, `10000 + NNN` with
+`200 ≤ NNN ≤ 9999` (uids `10200`–`19999`), and the uid picks the subid range
+arithmetically. So the prefix is load-bearing — it is the uid block, not
+decoration — the range belongs to the rule rather than to the renderer's
+1000–59999, and the examples are now wrong in a specific way: `u0_syncthing` fits
+no block, and `promnesia` carries no block at all.
+
+**Still open:** whether a payload that is *not* app-shaped gets a second family
+(`u0_s…` for services?) or all payloads take `u0_a<NNN>` regardless, and whether
+the uids already cited in the notes (10201, 10204) are grandfathered or renamed.
+
+**Settled by** Renaming or keeping those two examples, which is one paragraph in
+whichever note owns each, and the renderer's `USER_RE` if a second family appears.
+
+**Start** once a compatibility layer exists; the examples are unreachable until
+then.
+
+### A7. Three directory layouts for the pool's payload data · open
+
+**Where** `config/quadlet/syncthing-data.volume:16` and siblings
+(`/var/mnt/quadronegro/var/lib/<name>`),
+[workload-provisioning.md › Worked example: promnesia](workload-provisioning.md#worked-example-promnesia)
+(`/var/mnt/quadronegro/workloads/<name>`),
+[multi-uid-data-access.md › Idmapped views over subuid plumbing](multi-uid-data-access.md#idmapped-views-over-subuid-plumbing),
+[multi-uid-data-access.md › and gid together, so neither side is left at overflow](multi-uid-data-access.md#and-gid-together-so-neither-side-is-left-at-overflow)
+(`/var/mnt/quadronegro/views/<name>`).
+
+**What** Three top-level layouts coexist: `var/lib/<name>` (what the four Quadlet
+volumes bind), `workloads/<name>` (what the provisioning note's tmpfiles create
+and its asserts check), `views/<name>` (what the multi-uid note's idmapped views
+mount). `views/` is plausibly the view layer over `workloads/`, but `var/lib/`
+is a third place and only the Quadlet files use it.
+
+**Settled by** The layout, written once in the pool README, with the three
+consumers pointing at it.
+
+**Start** once a compatibility layer exists; then the Quadlet `Device=` lines
+follow.
+
+### A8. Payload homes: `/var/home/<name>` or `/var/lib/workloads/<name>` · open
+
+**Where** `bin/quadronegro-render.py:184-190`,
+[README.md › Payload users](../../config/quadronegro/README.md#payload-users),
+[workload-isolation-and-egress.md › Minimum steps to start isolating](workload-isolation-and-egress.md#minimum-steps-to-start-isolating).
+
+**What** The renderer refuses any home that is not `/var/home/<name>` or
+`/home/<name>`, and the README gives the reason (the pool is never a home, so a
+parked disk cannot take logind down). The isolation note's `sysusers.d` line
+gives the workload user the home `/var/lib/workloads/u0_syncthing`, which the
+renderer would reject. Both cannot be the rule; the renderer's reason is the
+stronger one, but the isolation note is what a workload implementer reads.
+
+**Settled by** The home path for payload users, recorded in one place, with the
+isolation note's example corrected.
+
+**Start** once a compatibility layer exists: a home exists only if some layer
+publishes it.
+
 ## What can start now
 
 Two tables and one paragraph. The split is by what the answer *changes*: entries
@@ -1380,10 +1408,12 @@ a record, and several of them are the same decision):
 | M2 | What to delete: the renderer's `credential` field, the README's durable-copy bullets and the manifest's user credstore all describe a path that is now deferred | — |
 | A5 | Which credential store is authoritative, if any survives that deletion | M2 |
 | A4 | Hardened mount options or not | — |
-| A7/A8 | Pool layout and payload homes | — |
 | M11 | What runs the allocator, and against which manager | A6, A12 |
-| M5 | Whether the renderer derives `subid` from the name, or the rule stays prose | — |
-| A9/A15 | Spelling: what `workload-provisioning.md` shows, and whether a second name family exists | M5 |
+
+Five entries that were in this table are gone from it: M5, A7, A8, A9 and A15 all
+describe a POSIX payload layer the storage core does not have, so they are
+*Deferred to a compatibility layer* — nothing starts on them, and nothing else
+waits on them either.
 
 **Needs code before it can be written**: O1 and O2 (recomputed timeouts — O1's
 verification step does not exist), M6 and M7 (assert kinds and the `.owner`

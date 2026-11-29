@@ -78,6 +78,17 @@ pool would put a backslash in every filename and every `after` edge (DR-054).
 
 ### Payload users
 
+> **Compatibility-layer reference only — nothing here applies to the pool today.**
+
+The storage core is object storage with an S3 consumer facade (DR-057), which
+discounts POSIX metadata on purpose, and the workload side dropped its visible
+mountpoints the same way: **the pool publishes no mountpoint**, and a workload that
+needs a path mounts it itself. So there is no payload identity to create, no home
+to hand out and no subid range to write until some compatibility layer offers POSIX
+semantics — and none is proposed. What follows is the arithmetic such a layer
+should start from, kept here because it was expensive to get right (M5 in the gap
+register, where this whole section sits under *Deferred to a compatibility layer*).
+
 `users` is empty today: every workload still runs as uid 1000. An entry is one
 host identity, its scratch home, its groups, and a subid range:
 
@@ -96,9 +107,9 @@ The renderer refuses an overlapping range, a uid below 1000, a count under 65536
 (rootless Podman needs at least a full 65536), and a home that is not
 `/var/home/<name>` or `/home/<name>`. The last one is the load-bearing check:
 the pool is never a home, because a parked disk would take logind,
-`systemd --user`, Podman and ssh down together. A payload reaches the pool
-through a bind mount inside its own home (`~/quadronegro`), which is a later
-step; `pool.json` only declares the identity.
+`systemd --user`, Podman and ssh down together. A payload that wanted a path into
+the pool would mount it itself, under its own home; `pool.json` only declares the
+identity.
 
 #### The name and the range are both derived
 
