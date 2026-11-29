@@ -1,0 +1,133 @@
+#!/usr/bin/env python3
+"""download-opds-catalog — make the local ZIM store match the OPDS catalog.
+
+Two steps, one command: fetch the catalog's newest version for every
+(name, flavour) group that does not hold it, then remove every version older
+than the newest KEEP per group. Both are idempotent and safe to re-run — a
+finished download is skipped because the file is there, a partial one is
+resumed by curl and only renamed into place after a clean exit — so there is
+no "check first" mode here: verify-opds-catalog is the report, and running this
+again is the recovery.
+
+A download that fails is reported and the run continues: one unreachable title
+must not strand the rest of the store. The exit status is the verdict.
+
+Exit: 0 every group holds its catalog version · 1 something failed or is still
+missing · 2 nothing to work against (no directory, no catalog).
+
+WHY no flags: a title, a flavour or a count selected per run would make two
+runs produce different stores from the same catalog. What the store holds is
+KEEP_DEFAULT in opds_catalog.py, with its own diff to review.
+
+Usage: download-opds-catalog [directory]     (default ~/Downloads/references/kiwix)
+"""
+
+import subprocess
+import sys
+from pathlib import Path
+
+import opds_catalog as opds
+
+
+def fetch(url, dest):
+    """Download url to dest through a .part file. True on a clean exit.
+
+    curl -C - resumes a .part left by an interrupted run, and the rename is what
+    publishes it: a store never holds a half file under a name the next run
+    would read as current.
+    """
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    partial = dest.with_name(dest.name + ".part")
+    result = subprocess.run(
+        [
+            "curl",
+            "-L",
+            "-C",
+            "-",
+            "--retry",
+            "3",
+            "--retry-delay",
+            "5",
+            "-o",
+            str(partial),
+            "--url",
+            url,
+        ]
+    )
+    if result.returncode != 0:
+        print(f"    {opds.style('curl exited ' + str(result.returncode), '31')}")
+        return False
+    partial.rename(dest)
+    print(f"    {opds.style('done', '32')} {opds.fmt_size(dest.stat().st_size)}")
+    return True
+
+
+def main():
+    root = Path(sys.argv[1]) if len(sys.argv) > 1 else opds.DEFAULT_STORAGE
+    if len(sys.argv) > 2:
+        print("usage: download-opds-catalog [directory]", file=sys.stderr)
+        sys.exit(2)
+    if not root.is_dir():
+        print(f"download-opds-catalog: not a directory: {root}", file=sys.stderr)
+        sys.exit(2)
+
+    print(opds.style("Store:", "1"), root)
+    print(opds.style("Catalog:", "1"), opds.CATALOG_FILE)
+    print()
+
+    try:
+        index = opds.build_index(opds.load_catalog())
+    except (FileNotFoundError, OSError) as error:
+        print(f"download-opds-catalog: {error}", file=sys.stderr)
+        return 2
+
+    groups, unparsed = opds.group_local(opds.local_zims(root))
+    for path in unparsed:
+        print(f"  {opds.style('unparseable:', '33')} {path.name} (left alone)")
+
+    wanted = opds.missing_versions(index, groups)
+    failures = 0
+    if not wanted:
+        print(opds.style("Nothing to fetch.", "32"))
+    else:
+        total = len(wanted)
+        print(opds.style(f"Fetching {total} file(s) (serially):", "1"))
+        for number, ((name, flavour), url, dest, date_ym) in enumerate(wanted, 1):
+            label = name + (f" ({flavour})" if flavour else "")
+            print(f"\n[{number}/{total}] {label} {date_ym} -> {dest.name}")
+            print(f"    source: {url}")
+            if not fetch(url, dest):
+                failures += 1
+
+    # Re-read the store: the prune works on what is THERE now, including the
+    # files this run just published.
+    groups, _ = opds.group_local(opds.local_zims(root))
+    doomed = opds.prune_candidates(groups, opds.KEEP_DEFAULT)
+    print()
+    if not doomed:
+        print(opds.style(f"Nothing to remove (at most {opds.KEEP_DEFAULT} per group).", "32"))
+    else:
+        print(opds.style(f"Removing {len(doomed)} version(s) past the newest {opds.KEEP_DEFAULT}:", "1"))
+        for path, date_ym in doomed:
+            try:
+                path.unlink()
+                print(f"  {opds.style('removed', '31')} {path.name} ({date_ym})")
+            except OSError as error:
+                print(f"  {opds.style('failed', '33')} {path.name}: {error}")
+                failures += 1
+
+    print()
+    if failures:
+        print(
+            opds.style(
+                f"FAILED: {failures} item(s) — rerun this command, it resumes.",
+                "31",
+            )
+        )
+        return 1
+    print(opds.style("Store matches the catalog.", "32"))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

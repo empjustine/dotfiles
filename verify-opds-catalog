@@ -1,0 +1,114 @@
+#!/usr/bin/env python3
+"""verify-opds-catalog — does the local ZIM store match the OPDS catalog?
+
+Prints one block per (name, flavour) group: the months held locally against the
+month upstream publishes, then what download-opds-catalog would fetch and
+remove. Nothing here writes, downloads or deletes — it is the report, and the
+report is what makes the other tool's run reviewable.
+
+Exit: 0 in sync · 1 drift (a missing latest, a prunable version, an
+unparseable filename) · 2 nothing to verify against (no directory, no catalog).
+
+WHY no flags: the two things one could ask it to skip — the download and the
+prune — are the other tool's entire job. A mode that merely reports is only
+worth having when it is the ONLY mode this one has.
+
+Usage: verify-opds-catalog [directory]      (default ~/Downloads/references/kiwix)
+"""
+
+import sys
+from pathlib import Path
+
+import opds_catalog as opds
+
+
+def main():
+    root = Path(sys.argv[1]) if len(sys.argv) > 1 else opds.DEFAULT_STORAGE
+    if len(sys.argv) > 2:
+        print("usage: verify-opds-catalog [directory]", file=sys.stderr)
+        sys.exit(2)
+    if not root.is_dir():
+        print(f"verify-opds-catalog: not a directory: {root}", file=sys.stderr)
+        sys.exit(2)
+
+    print(opds.style("Store:", "1"), root)
+    print(opds.style("Catalog:", "1"), opds.CATALOG_FILE)
+    print()
+
+    files = opds.local_zims(root)
+    if not files:
+        print("No .zim files under the store — nothing to verify.")
+        return 0
+    print(opds.style(f"Found {len(files)} ZIM file(s).", "1"))
+
+    try:
+        index = opds.build_index(opds.load_catalog())
+    except (FileNotFoundError, OSError) as error:
+        print(f"verify-opds-catalog: {error}", file=sys.stderr)
+        return 2
+    print(f"Catalog carries {len(index)} name(s).\n")
+
+    groups, unparsed = opds.group_local(files)
+    drift = len(unparsed)
+    in_sync = 0
+    for key, versions in sorted(groups.items()):
+        name, flavour = key
+        entry = opds.upstream_of(index, key)
+        upstream = (entry or {}).get("date", "")
+        held = [date for _, date in versions]
+        label = opds.style(name, "1") + f" (flavour: {flavour or '-'})"
+        print(f"  {label}")
+        print(f"    local:    {', '.join(held)}")
+        if not upstream:
+            print(f"    upstream: {opds.style('not in the catalog', '33')}")
+            drift += 1
+        elif upstream in held:
+            print(f"    upstream: {upstream}  {opds.style('in sync', '32')}")
+            in_sync += 1
+        else:
+            print(f"    upstream: {upstream}  {opds.style('missing', '33')}")
+            drift += 1
+
+    for path in unparsed:
+        print(f"  {opds.style('unparseable:', '33')} {path.name}")
+    if unparsed:
+        print("    (a name this tool cannot read is a hole in every count below)")
+
+    missing = opds.missing_versions(index, groups)
+    doomed = opds.prune_candidates(groups, opds.KEEP_DEFAULT)
+    print()
+    if missing:
+        print(opds.style(f"download-opds-catalog would fetch {len(missing)} file(s):", "1"))
+        for (name, flavour), _url, dest, date_ym in missing:
+            where = opds.style(str(dest), "36")
+            print(f"  {name} (flavour: {flavour or '-'}) -> {where} ({date_ym})")
+    else:
+        print(opds.style("Nothing to fetch: every group holds its catalog version.", "32"))
+    if doomed:
+        print(opds.style(f"download-opds-catalog would remove {len(doomed)} file(s):", "1"))
+        for path, date_ym in doomed:
+            print(f"  {opds.style(str(path), '31')} ({date_ym})")
+    else:
+        print(
+            opds.style(
+                f"Nothing to remove: every group holds at most {opds.KEEP_DEFAULT} version(s).",
+                "32",
+            )
+        )
+
+    print()
+    if drift or doomed:
+        print(
+            opds.style(
+                f"DRIFT: {drift} group(s) out of step with the catalog, "
+                f"{len(doomed)} file(s) past the {opds.KEEP_DEFAULT}-version shape.",
+                "33",
+            )
+        )
+        return 1
+    print(opds.style(f"In sync: {in_sync} group(s), nothing to fetch or remove.", "32"))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -7,6 +7,11 @@
 
 set -x
 
+# The gate checks the tree it lives in, derived rather than read from the
+# environment: a stale exported DOTFILES would lint another checkout and return
+# a verdict about that one.
+repo=$(CDPATH='' cd "$(dirname "$0")" && pwd)
+
 # One run per report: truncated each run so report.txt stays readable.
 date +%F >report.txt
 
@@ -19,11 +24,11 @@ status=0
 # files are not shipped and not tracked, so findings on them say nothing about
 # the tree this gate defends — and shfmt --write would keep reformatting dead
 # code into looking maintained.
-find "${DOTFILES:-$HOME/dotfiles}" \( -name '*.sh' -o -name '*.bash' \) -type f -not -path '*/bin/-*' -exec mise exec shfmt -- shfmt --write --indent 0 --binary-next-line --case-indent -- '{}' '+' >>report.txt 2>&1 || status=1
-find "${DOTFILES:-$HOME/dotfiles}" \( -name '*.sh' -o -name '*.bash' \) -type f -not -path '*/bin/-*' -exec mise exec shellcheck -- shellcheck --check-sourced --external-sources --severity=style --enable=all --exclude=SC2292,SC2250 '{}' '+' >>report.txt 2>&1 || status=1
+find "${repo}" \( -name '*.sh' -o -name '*.bash' \) -type f -not -path '*/bin/-*' -exec mise exec shfmt -- shfmt --write --indent 0 --binary-next-line --case-indent -- '{}' '+' >>report.txt 2>&1 || status=1
+find "${repo}" \( -name '*.sh' -o -name '*.bash' \) -type f -not -path '*/bin/-*' -exec mise exec shellcheck -- shellcheck --check-sourced --external-sources --severity=style --enable=all --exclude=SC2292,SC2250 '{}' '+' >>report.txt 2>&1 || status=1
 
 if command -v zsh >/dev/null 2>&1; then
-	for zsh_snippet in "${DOTFILES:-$HOME/dotfiles}"/profile.d/*.zsh; do
+	for zsh_snippet in "${repo}"/profile.d/*.zsh; do
 		zsh -n "$zsh_snippet" >>report.txt 2>&1 || status=1
 	done
 	unset zsh_snippet
@@ -35,7 +40,7 @@ fi
 # citations, links/anchors, § cites, inventory vs tree. Mandatory — a missing
 # node makes the leg fail rather than silently vanish.
 if command -v node >/dev/null 2>&1; then
-	node "${DOTFILES:-$HOME/dotfiles}/docs/spec-check.mjs" "${DOTFILES:-$HOME/dotfiles}" >>report.txt 2>&1 || status=1
+	node "${repo}/docs/spec-check.mjs" "${repo}" >>report.txt 2>&1 || status=1
 else
 	printf '%s\n' "spec-check: skipped — node not found (the docs gate is mandatory)" >>report.txt
 	status=1
@@ -57,7 +62,7 @@ fi
 # assert semantics, and the rejection cases, so a shape that drifts fails the
 # same gate as the shell and documentation contracts.
 if command -v python3 >/dev/null 2>&1; then
-	sh "${DOTFILES:-$HOME/dotfiles}/tests/upkeep-poc/run.sh" >>report.txt 2>&1 || status=1
+	sh "${repo}/tests/upkeep-poc/run.sh" >>report.txt 2>&1 || status=1
 else
 	printf '%s\n' "upkeep-poc: skipped — python3 not found (the manifest gate is mandatory)" >>report.txt
 	status=1
