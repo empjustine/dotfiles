@@ -140,12 +140,15 @@ Two different ranges look alike here, and only one of them is a limit:
   and never consults it.
 
 That distinction is why the formula indexes from uid 1000. Indexed this way,
-realistic payload uids land **above** 600100000 (`u0_a200` → 603455488), in a band
-`useradd` will never allocate from — so a payload slice and a login account's
-slice cannot collide however many accounts the host grows. The renderer writes
-`/etc/subuid` itself, so the ceiling costs nothing. Nothing else in the tree
-enforces either window; `deploy-system.sh` does not compare against the host's
-existing entries.
+payload uids from 10149 up land **above** 600100000 (`u0_a149` → 600113152), in a
+band `useradd` will never allocate from. The first 149 payload uids do not: `u0_a0`
+starts at 590348288 and `u0_a148` at 600047616, the last slice `useradd` can still
+pick. So a host that creates payloads below uid 10149 puts them on the same grid
+as `useradd`'s own accounts — only the host's account count keeps them apart, and
+it would take roughly 9000 login accounts to meet `u0_a0`. Nothing checks it: the
+renderer writes `/etc/subuid` from the declaration and never compares it with the
+host's existing lines, and `deploy-system.sh` does not either. Above uid 10148 the
+two allocations cannot meet, however many accounts the host grows.
 
 Two things this convention does not decide on its own, and the deploy does not
 check: a range already present in the host's `/etc/subuid` for a *foreign* user,

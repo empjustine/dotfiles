@@ -55,7 +55,9 @@ Each entry carries four fields:
   changes what the work says), or `waits on ...` naming the entry that blocks it.
 
 Statuses: **open**, **partial**, **resolved** — the same three `known-issues.md`
-uses, because this is the same kind of list for a narrower subject.
+uses, because this is the same kind of list for a narrower subject. A settled entry
+stays in the list, as `partial`, while anything it left unowned is still open;
+nothing here invents a fourth status.
 
 ## Provenance
 
@@ -93,11 +95,11 @@ uses, because this is the same kind of list for a narrower subject.
 Something is named and relied on, but no artifact implements it, or the shape
 stops one step before an observable end state.
 
-### M1. The pool is mounted continuously; maintenance is the only thing that takes it down · settled
+### M1. The pool is mounted continuously; maintenance is the only thing that takes it down · partial
 
 **Where** `deploy-system.sh:209-211`, `bin/quadronegro-render.py:300-310`,
 `config/quadronegro/README.md:336-368`,
-`docs/research/quadronegro-availability-and-threats.md:324-325`.
+`docs/research/quadronegro-availability-and-threats.md:336-342`.
 
 **What** The old entry asked whether the pool is up at boot or only in an
 attended window. The owner answered it, and the answer is neither: *"some
@@ -139,16 +141,26 @@ attending), and A6 — the list of writers that must stop for maintenance is exa
 the allocator's list of jobs, which is the strongest argument yet that the
 allocator owns the lifecycle.
 
-**One residual, in code rather than prose**: `deploy-system.sh:205,210` still
-prints `systemctl enable quadronegro-parked.target   # boot into the parked state`
-under the comment "parked is the safe state and the one worth enabling". The README
-half of that pair is corrected; the script's half is left as found, because this
-register does not change code — but until that message changes, the install prints
-the reading this entry retires.
+**Four residuals left as found, because they are code and declarative text rather
+than prose** — each still states the boot reading this entry retires, and none is
+edited here:
 
-**Start** `nothing`. The availability note's own open question ("does any
+- `deploy-system.sh:205,210` prints `systemctl enable quadronegro-parked.target   # boot into the parked state`
+  under the comment "parked is the safe state and the one worth enabling".
+- `config/quadronegro/quadronegro-pool.target.example:11` — "Boot belongs to
+  quadronegro-parked.target".
+- `config/quadronegro/quadronegro-parked.target.example:7-9` — enable it "so boot
+  always lands here and never in the mounted state".
+- `bin/quadronegro-render.py:252` — "nothing enables this target, so boot lands in
+  the parked state".
+
+The README and the availability note are corrected; these four are what a reader
+of the rendered units still sees.
+
+**Start** `nothing`. The availability note's own open question — "does any
 workload need the pool mounted continuously, or can it be a maintenance
-window?", `:324-325`) is answered there.
+window?" — is answered in place at `:336-342`, and its account of the parked
+target now matches this entry.
 
 ### M2. There is no key material by design; the deferred TPM path leaves machinery unowned · partial
 
@@ -156,7 +168,7 @@ window?", `:324-325`) is answered there.
 `config/quadronegro/README.md:326-334` (the two-store claim it contradicts),
 `config/quadronegro/pool.json:18-30`, `bin/quadronegro-render.py:139-150,362-374`,
 `config/upkeep/quadronegro.json:40-42`, `docs/research/key-custody.md:54-91`,
-and `docs/research/quadronegro-availability-and-threats.md:288-320` — the rungs
+and `docs/research/quadronegro-availability-and-threats.md:288-324` — the rungs
 that price a TPM2 keyslot, now qualified with the settled judgement instead of
 concluding "worth doing regardless".
 
@@ -284,7 +296,7 @@ One of them should then be deleted.
 **Start** `now` for the choice, since the renderer's `users` shape is already a
 working precedent to compare against; the code waits on the choice.
 
-### M5. The uid/subid ledger has two incompatible shapes · partial, decided
+### M5. The uid/subid ledger has two incompatible shapes · partial
 
 **Where** `docs/research/workload-provisioning.md:54,133,156,342-343`,
 `bin/quadronegro-render.py:174-215`, `config/quadronegro/README.md:79-153`,
@@ -334,11 +346,16 @@ That makes the range a pure function of the uid: no ledger file, no `"auto"` to
 resolve, no collisions inside the declaration (the renderer rejects a duplicate
 uid), and no drift when entries are added, removed or reordered. Indexing from uid
 1000 rather than from the payload block's base is also the better of the two:
-realistic payload uids land **above** `SUB_UID_MAX`, in a band `useradd` will never
-allocate from, so a payload slice cannot collide with a login account's slice no
-matter how many accounts the host grows. Block-indexed, `u0_a200` would have been
-`13631488` — inside the band `useradd` hands out, which is a collision nobody
-needs to manage.
+payload uids from 10149 up land **above** `SUB_UID_MAX`, in a band `useradd` will
+never allocate from, so those slices cannot collide with a login account's however
+many accounts the host grows. Block-indexed, every payload would have been inside
+that band — `u0_a200` at `13631488`, the 201st slot on the grid `useradd` draws
+from. The first 149 payload uids sit in it either way: `u0_a0` is `590348288` and
+`u0_a148` is `600047616`, the last slice `useradd` can still pick, so there the two
+allocations share the grid and only the host's account count keeps them apart
+(~9000 accounts to meet `u0_a0`). No check covers it — the renderer writes
+`/etc/subuid` from the declaration and `deploy-system.sh` never compares it with
+the host's existing lines.
 
 **And it falsified the example that was there.** The README's illustration used
 `"start": 524288`, which is uid 1000's own slice — the operator's — so the first

@@ -151,8 +151,12 @@ dependency graph instead of out of a conditional.
   target's start, so a missing member leaves the target inactive — the mounted
   state is unreachable rather than degraded.
 - `quadronegro-parked.target` is the **closed** state, `Conflicts=` the pool target,
-  and it is the one enabled at boot (`WantedBy=multi-user.target`). Boot always
-  lands parked; mounting is a transition someone asks for.
+  and the unit is `WantedBy=multi-user.target` so that a boot ends parked rather
+  than in the mounted state. That is a state description, not a guard: nothing is
+  mounted at boot, so the park service's close pass is a no-op there, and what
+  keeps a reboot from happening on top of a mounted pool is the shutdown
+  inhibitor. The enable earns its place as a **name for the maintenance window** —
+  stop the writers, then activate it instead of typing the close pass from memory.
 - `quadronegro-park.service` is the close pass: `sync`, unmount, close each
   surviving mapping by name, verify with `cryptsetup status`, and exit non-zero
   if anything survived (no `RemainAfterExit=`, so every transition re-runs it;
@@ -336,6 +340,7 @@ someday", which the repository README already acknowledges.
   reboot is that same event, because nothing is mounted at boot. The retainable
   cost is that a member dropping out later takes the whole pool down while nobody
   is attending; see M10 in `quadronegro-gap-register.md`.
+
 - Replace or remove the two USB members from the pool, and on what schedule is
   a `btrfs send` backup to them acceptable?
 
