@@ -743,13 +743,19 @@ half of A12.
 **What M1 added to it** (the maintenance answer, registered here because the
 consequence is A6's, not M1's): with the pool mounted continuously, "stop the
 writers, then park" is not a step anyone can improvise — and the list of writers
-that must stop is exactly the allocator's job list, in the allocator's order, with
-the allocator's `extdisk` constraint. Every `quadronegro.json` job takes
-`extdisk: 1`, and `jobs.json` caps `extdisk` at 2, so the pool's own jobs are
-serialised against each other but not against anything else. That makes the
-manifest the only place the writer list exists as data — which is the strongest
-argument yet that it owns the lifecycle rather than being a fixture for the
-systemd one.
+that must stop is exactly the allocator's job list, in the allocator's order. The
+manifest names them once, `syncthing.service transmission.service hister.service`
+in `quadronegro-start-writers` and in `quadronegro-stop-writers`, and every other
+job in the file hangs off that pair by `after:`. So it is the only place the writer
+list exists as data, and the only place the order does — the strongest argument yet
+that it owns the lifecycle rather than being a fixture for the systemd one.
+
+What that argument does **not** rest on is the `extdisk` resource the same jobs
+declare. `extdisk` is an example tag: correct tagging to the system's real limits
+is an operator task, and the pool's serialisation comes from the `after` graph
+instead — the writers are locked behind the point where persistence is available
+(`quadronegro-start-writers` is `after: ["quadronegro-mount"]`, and shutdown
+mirrors it), not behind a token two jobs could hold at once.
 
 **Settled by** Which of the two is the pool's real lifecycle. If systemd, the
 manifest stays a harness fixture only and says so at the top; if the allocator,
@@ -816,24 +822,31 @@ computed pair.
 
 **Start** `now` — it is a one-line change to whichever document loses.
 
-### A10. `extdisk` capacity is 2 while every pool job takes 1 · open
+### A10. `extdisk` is an example tag, not the pool's lock · open
 
 **Where** `config/upkeep/jobs.json:1-9` (`"extdisk": 2`),
-`config/upkeep/quadronegro.json` (every pool job declares `"extdisk": 1`).
+`config/upkeep/quadronegro.json` (every pool job declares `"extdisk": 1`, and the
+file's own `resources` block declares that same tag).
 
-**What** The resource token exists to serialise access to the pool: two jobs
-holding the pool at once is exactly what the lifecycle is meant to prevent. With
-a capacity of 2 and one token per job, two pool jobs can run concurrently — and
-`config/upkeep/jobs.json:566` already has one job taking `2`. Either the pool jobs should take
-the full capacity, or the free pool pieces should be declared as separate
-resources.
+**What** The token looks like the pool's serialisation and is not. It is an
+example tag — the owner's words: *"this is just a 'example tag'. Actually correctly
+tagging those to conform to system limitations is operator task."* What actually
+orders pool work is the `after` graph: `quadronegro-unlock-members` →
+`quadronegro-mount` → `quadronegro-start-writers`, mirrored on the shutdown side.
+The writers are therefore locked behind the point where persistence is available,
+not behind a resource, and no pool job can run beside another however the token is
+scored. Read the other way, the manifest is misleading: a capacity of 2 against one
+token per job says the pool admits two jobs at once, which is the opposite of what
+the lifecycle is for, and `config/upkeep/jobs.json:566` already has a job taking
+both.
 
-**Settled by** Whether the pool is exclusive (jobs take 2, or the capacity drops
-to 1) or whether the token means something finer. Also worth stating: what
-happens when a job that holds the pool waits on one that needs it.
+**Settled by** Nothing in the pool: the tagging is an operator task, and this entry
+exists so the next reader does not read `extdisk` as the lock. What would close it
+is either deleting the token from the pool jobs (and letting the graph speak) or a
+line above `resources` saying the tags are placeholders until an operator sets them
+from the real limits.
 
-**Start** `now`, and it is the kind of gap a harness can pin (two pool jobs
-scheduled → assert only one is running).
+**Start** `now` — it is a comment and a decision about whether the token stays.
 
 ### A11. Stop budgets are invented per unit · open
 
@@ -1184,9 +1197,10 @@ See A11. The design note's framing (the stop chain decides survivability) and th
 units' invented budgets are one contradiction; the hister placeholder comment is
 the corpus admitting it.
 
-### X6. `extdisk` capacity 2 versus exclusive pool jobs · open
+### X6. `extdisk` capacity 2 versus a graph that admits one job · open
 
-See A10.
+See A10. The two readings are not equal claims about one manifest: the graph says
+one job at a time, the tag says two.
 
 ### X7. `"subid": "auto"` versus a required `{start, count}` · open
 
