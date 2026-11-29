@@ -2,9 +2,14 @@
 id: research-quadronegro-gaps
 type: working-list
 status: active
-title: "Quadronegro gap register: what the pool corpus is missing, leaves ambiguous, or already decides"
+title: "Quadronegro gap register: what the pool corpus is missing, leaves ambiguous, or
+already decides"
 parent: index
-references: [index, system, decision-log, declarative-upkeep-poc, research-quadronegro-audit, research-quadronegro-design, research-quadronegro-availability-threats, research-multi-uid-access, research-workload-provisioning, research-workload-isolation-egress, research-key-custody, known-issues]
+references: [index, system, decision-log, declarative-upkeep-poc,
+research-quadronegro-audit, research-quadronegro-design,
+research-quadronegro-availability-threats, research-multi-uid-access,
+research-workload-provisioning, research-workload-isolation-egress,
+research-key-custody, known-issues]
 ---
 
 # Quadronegro gap register
@@ -62,10 +67,37 @@ uses, because this is the same kind of list for a narrower subject. A settled en
 stays in the list, as `partial`, while anything it left unowned is still open;
 nothing here invents a fourth status.
 
+#### How a citation is written
+
+Same reason `known-issues.md` gives: *entries reference sections by name rather
+than line numbers so they survive edits.* Here that is enforced rather than asked
+for:
+
+- **A note or document is cited as a link to its section**: the file's name and
+  the heading are the text, and the target is that file, relative to this one,
+  plus the heading slug — as in
+  [declarative-upkeep.md › Open decisions for a future record](../declarative-upkeep.md#open-decisions-for-a-future-record).
+  `docs/spec-check.mjs` resolves the fragment against the target's real headings,
+  so a renamed or deleted section fails the gate instead of silently pointing at
+  whatever moved into those lines.
+- **Code, config and unit files keep `path:line`**, because they have no headings
+  and no other stable handle: `bin/quadronegro-render.py:174-215`,
+  `deploy-system.sh:69-71`, `config/quadronegro/pool.json:12` — 61 of these.
+- **Frontmatter and out-of-tree files keep `path:line` too**: frontmatter has no
+  heading to name, and `~/agentcontainer/...` has no file the gate can read.
+
+This replaced 44 single-line citations and 11 that named several positions apiece
+(28 positions between them) with 55 section links; two citations stay as line
+numbers, for the two reasons above. The reason to record it here is that the drift
+this removes will happen again: the pool README gained eight lines between two
+commits of this same branch, and every citation past that point moved under it —
+which is how three of the converted links had to be re-pointed by hand.
+
 ## Provenance
 
 - Read: `config/quadronegro/{pool.json,README.md,*.example}`,
-  `bin/quadronegro-render.py`, `deploy-system.sh`, `config/upkeep/{quadronegro.json,jobs.json,declarative-poc.json}`,
+  `bin/quadronegro-render.py`, `deploy-system.sh`,
+  `config/upkeep/{quadronegro.json,jobs.json,declarative-poc.json}`,
   `config/quadlet/*`, `docs/declarative-upkeep.md`, the three
   `docs/research/quadronegro-*.md` notes, the satellite notes they cite,
   DR-054…DR-057, `tests/deploy-system/run.sh`, `tests/upkeep-poc/run.sh`.
@@ -74,7 +106,8 @@ nothing here invents a fourth status.
   524288`, `SUB_UID_MAX 600100000`, `SUB_UID_COUNT 65536`), and `userdbctl`'s
   container-user window (`524288`–`1879048191`) reported by the owner from the
   booted host — the container is a sandbox and has no `userdbctl`. Plus the
-  reference the owner named, `~/agentcontainer/androidfied-bazzite/android-user-create-example.sh`
+  reference the owner named,
+  `~/agentcontainer/androidfied-bazzite/android-user-create-example.sh`
   and `~/agentcontainer/docs/d252-androidfied-bazzite.md`. Anything from there is
   cited as a reference, not as this tree's contract.
 - Executed here: `node docs/spec-check.mjs` → exit 0; `bin/quadronegro-render.py
@@ -101,8 +134,8 @@ stops one step before an observable end state.
 ### M1. The pool is mounted continuously; maintenance is the only thing that takes it down · partial
 
 **Where** `deploy-system.sh:209-211`, `bin/quadronegro-render.py:300-310`,
-`config/quadronegro/README.md:336-368`,
-`docs/research/quadronegro-availability-and-threats.md:336-342`.
+[README.md › Shutdown is refused while the pool is mounted](../../config/quadronegro/README.md#shutdown-is-refused-while-the-pool-is-mounted),
+[quadronegro-availability-and-threats.md › Open questions](quadronegro-availability-and-threats.md#open-questions).
 
 **What** The old entry asked whether the pool is up at boot or only in an
 attended window. The owner answered it, and the answer is neither: *"some
@@ -151,7 +184,8 @@ edited here:
 - `deploy-system.sh:40-43` — the header: "Enabling quadronegro-parked.target (so
   boot lands parked) and starting quadronegro-pool.target (so boot mounts)". The
   second clause is worse than the first: nothing mounts at boot.
-- `deploy-system.sh:205,210` prints `systemctl enable quadronegro-parked.target   # boot into the parked state`
+- `deploy-system.sh:205,210` prints
+  `systemctl enable quadronegro-parked.target   # boot into the parked state`
   under the comment "parked is the safe state and the one worth enabling".
 - `config/quadronegro/quadronegro-pool.target.example:11` — "Boot belongs to
   quadronegro-parked.target".
@@ -170,11 +204,17 @@ target now matches this entry.
 
 ### M2. There is no key material by design; the deferred TPM path leaves machinery unowned · partial
 
-**Where** `config/quadronegro/README.md:213-319` (the deferred procedure),
-`config/quadronegro/README.md:326-334` (the two-store claim it contradicts),
+**Where**
+[README.md › If the unlock ever stops being by hand: TPM2](../../config/quadronegro/README.md#if-the-unlock-ever-stops-being-by-hand-tpm2)
+(the deferred procedure),
+[README.md › What this does and does not buy](../../config/quadronegro/README.md#what-this-does-and-does-not-buy)
+(the two-store claim it contradicts),
 `config/quadronegro/pool.json:18-30`, `bin/quadronegro-render.py:139-150,362-374`,
-`config/upkeep/quadronegro.json:40-42`, `docs/research/key-custody.md:54-91`,
-and `docs/research/quadronegro-availability-and-threats.md:288-324` — the rungs
+`config/upkeep/quadronegro.json:40-42`,
+[key-custody.md › What TPM sealing actually gives](key-custody.md#what-tpm-sealing-actually-gives),
+and
+[quadronegro-availability-and-threats.md › The host root volume is not the pool's problem](quadronegro-availability-and-threats.md#the-host-root-volume-is-not-the-pools-problem)
+— the rungs
 that price a TPM2 keyslot, now qualified with the settled judgement instead of
 concluding "worth doing regardless".
 
@@ -249,7 +289,9 @@ because it did not.
 **Still open** (why this is `partial`, not `resolved`): what to delete. The
 machinery for the deferred path is still in the tree and now has no owner — the
 renderer's `credential` field (`bin/quadronegro-render.py:139-150,362-374`), the
-durable-copy bullets in `config/quadronegro/README.md:326-334`, and the manifest's
+durable-copy bullets in
+[README.md › What this does and does not buy](../../config/quadronegro/README.md#what-this-does-and-does-not-buy),
+and the manifest's
 `${HOME}/.config/credstore.encrypted` read. Leaving them is a trap for the next
 reader; deleting them removes the only description of a shape that may be wanted
 later.
@@ -262,9 +304,13 @@ record for the hand-unlock rationale.
 
 ### M3. The five live-host questions have no owner, no step and no record · open
 
-**Where** `docs/research/quadronegro-at-home-audit.md:165-179` (five questions),
-`docs/research/quadronegro-availability-and-threats.md:316-327` (five more),
-`docs/research/quadronegro-at-home-design.md:276-280` (placeholders).
+**Where**
+[quadronegro-at-home-audit.md › Open questions for the live host](quadronegro-at-home-audit.md#open-questions-for-the-live-host)
+(five questions),
+[quadronegro-availability-and-threats.md › The host root volume is not the pool's problem](quadronegro-availability-and-threats.md#the-host-root-volume-is-not-the-pools-problem)
+(five more),
+[quadronegro-at-home-design.md › Status](quadronegro-at-home-design.md#status)
+(placeholders).
 
 **What** Ten questions for the live host are written as prose in three notes and
 never reach an artifact. Two of them are load-bearing for code that exists:
@@ -283,7 +329,11 @@ the cheapest entry in the register and it unblocks A2 and A12.
 
 ### M4. `bin/workload-apply` and `config/workloads/*.json` are named, absent, and unreplaced · open
 
-**Where** `docs/research/workload-provisioning.md:117-118,133,340-343,374-377`.
+**Where**
+[workload-provisioning.md › Two privilege domains, one applier](workload-provisioning.md#two-privilege-domains-one-applier),
+[workload-provisioning.md › The declaration](workload-provisioning.md#the-declaration),
+[workload-provisioning.md › What has to be built, and what must not be](workload-provisioning.md#what-has-to-be-built-and-what-must-not-be),
+[workload-provisioning.md › Open questions](workload-provisioning.md#open-questions).
 
 **What** The provisioning note's worked example is an allocator job whose steps
 are `./bin/workload-apply apply --phase system config/workloads/promnesia.json`
@@ -304,8 +354,12 @@ working precedent to compare against; the code waits on the choice.
 
 ### M5. The uid/subid ledger has two incompatible shapes · partial
 
-**Where** `docs/research/workload-provisioning.md:54,133,156,342-343`,
-`bin/quadronegro-render.py:174-215`, `config/quadronegro/README.md:79-153`,
+**Where**
+[workload-provisioning.md › The shape of the answer](workload-provisioning.md#the-shape-of-the-answer),
+[workload-provisioning.md › The declaration](workload-provisioning.md#the-declaration),
+[workload-provisioning.md › What has to be built, and what must not be](workload-provisioning.md#what-has-to-be-built-and-what-must-not-be),
+`bin/quadronegro-render.py:174-215`,
+[README.md › Payload users](../../config/quadronegro/README.md#payload-users),
 `~/agentcontainer/androidfied-bazzite/android-user-create-example.sh`,
 `~/agentcontainer/docs/d252-androidfied-bazzite.md:110`.
 
@@ -384,8 +438,10 @@ window (`0x71500000` for `u0_a20000`, uid 30000), while
 refuses the range the arithmetic rules out.
 
 **And the rule contradicts two documents that were not touched.**
-`docs/research/multi-uid-data-access.md:166` and
-`docs/research/workload-provisioning.md:189` both write
+[multi-uid-data-access.md › Idmapped views over subuid plumbing](multi-uid-data-access.md#idmapped-views-over-subuid-plumbing)
+and
+[workload-provisioning.md › Worked example: promnesia](workload-provisioning.md#worked-example-promnesia)
+both write
 `u0_a200:524288:65536` (the second as `promnesia:524288:65536`), and the former
 builds a worked example on that base: "gid 3003 in the namespace of the worked
 example (`u0_a200`, block `524288:65536`) is on disk `524288 + 3003 = 527291`"
@@ -404,7 +460,8 @@ and whether `deploy-system.sh` grows a check against the host's existing
 
 ### M6. Five assert kinds the notes use do not exist in the assert library · open
 
-**Where** `docs/research/workload-provisioning.md:243-254`,
+**Where**
+[workload-provisioning.md › Worked example: promnesia](workload-provisioning.md#worked-example-promnesia),
 `bin/upkeep_asserts.py:29-35`.
 
 **What** The provisioning note asserts `user_exists`, `subid_present`,
@@ -425,7 +482,8 @@ output, a connect attempt, or a container port mapping.
 
 ### M7. The `.owner` marker has no producer · open
 
-**Where** `docs/research/workload-provisioning.md:194-195,250`.
+**Where**
+[workload-provisioning.md › Worked example: promnesia](workload-provisioning.md#worked-example-promnesia).
 
 **What** One assert reads `/var/mnt/quadronegro/workloads/promnesia/.owner` for
 the uid `10204`, which presumes something writes that file when a workload's
@@ -444,7 +502,7 @@ directory the workload can write is itself a decision.
 ### M8. The workload launcher and its Landlock domain are prose only · open
 
 **Where** `docs/decisions/dr-056-workload-launcher-applies-landlock.md`,
-`docs/research/workload-isolation-and-egress.md:96-112`.
+[workload-isolation-and-egress.md › Minimum steps to start isolating](workload-isolation-and-egress.md#minimum-steps-to-start-isolating).
 
 **What** DR-056 records that the workload launcher applies a Landlock domain, and
 the isolation note specifies per-workload uids, slices and netns. No launcher
@@ -463,7 +521,9 @@ then DR-056 should be marked draft-and-unimplemented rather than active.
 
 ### M9. Nothing measures "sync is complete" before the unmount · open
 
-**Where** `docs/research/quadronegro-at-home-audit.md:178-179` (question 5),
+**Where**
+[quadronegro-at-home-audit.md › Open questions for the live host](quadronegro-at-home-audit.md#open-questions-for-the-live-host)
+(question 5),
 `config/upkeep/quadronegro.json:145-180`, `bin/quadronegro-render.py:376-402`.
 
 **What** Both shutdown paths stop the writers, run `sync`, unmount, and close the
@@ -488,7 +548,7 @@ This is the entry most likely to be answered wrongly by guessing, because "run
 
 **Where** `bin/quadronegro-render.py:113-121,323-352`,
 `config/quadronegro/quadronegro-park.service.example:88-98`,
-`config/quadronegro/README.md:190-211`.
+[README.md › Who opens the mapping](../../config/quadronegro/README.md#who-opens-the-mapping).
 
 **What** The renderer's refusals (no `nofail`, no hyphen, no duplicate UUID) are
 the only guard, and they run at render time, not at boot. When a member is
@@ -521,7 +581,7 @@ is now narrow: nothing about a failed mount depends on when the pool is up.
 
 **Where** `bin/upkeep-everything-2.py:800-807`, `config/upkeep/jobs.json:1-9`,
 `config/upkeep/quadronegro.json:145-171`, `config/systemd/user/tmux-upkeep.*`,
-`docs/declarative-upkeep.md:687-690`.
+[declarative-upkeep.md › Open decisions for a future record](../declarative-upkeep.md#open-decisions-for-a-future-record).
 
 **What** `upkeep-everything-2.py` takes a manifest and a phase under the *user*
 manager (its backends are `systemctl --user` and tmux) — and no timer, unit or
@@ -548,7 +608,8 @@ More than one answer is live in the tree; the owner has to pick one.
 
 **Where** `docs/decisions/dr-054-pool-named-quadro-negro.md:5` (the title says
 `quadro-negro`), the status note in the same file, `config/quadronegro/pool.json:13`,
-`bin/quadronegro-render.py:99-104`, `docs/research/quadronegro-at-home-design.md:21`.
+`bin/quadronegro-render.py:99-104`,
+[quadronegro-at-home-design.md › Model and invariants](quadronegro-at-home-design.md#model-and-invariants).
 
 **What** DR-054's title records `quadro-negro`; its own 2026-11-25 amendment
 says the hyphen was wrong because systemd escapes `-` as `\x2d`, and every
@@ -565,13 +626,16 @@ amendment.
 
 ### A2. `545db2db-…` is absent from the declaration and open in nine documents · open
 
-**Where** `config/quadronegro/pool.json:7`, `config/quadronegro/README.md:64`,
+**Where** `config/quadronegro/pool.json:7`,
+[README.md › The filesystem UUID](../../config/quadronegro/README.md#the-filesystem-uuid),
 `config/quadronegro/crypttab.example:44`,
 `config/quadronegro/quadronegro-park.service.example:93-95`,
-`config/quadronegro/fstab.example`, `docs/declarative-upkeep.md:167,580`,
-`docs/research/multi-uid-data-access.md:775`,
-`docs/research/quadronegro-at-home-audit.md:167-171`,
-`docs/research/quadronegro-at-home-design.md:68`.
+`config/quadronegro/fstab.example`,
+[declarative-upkeep.md › The quadronegro manifest](../declarative-upkeep.md#the-quadronegro-manifest),
+[declarative-upkeep.md › Viability assessment](../declarative-upkeep.md#viability-assessment),
+[multi-uid-data-access.md › Open decisions](multi-uid-data-access.md#open-decisions),
+[quadronegro-at-home-audit.md › Open questions for the live host](quadronegro-at-home-audit.md#open-questions-for-the-live-host),
+[quadronegro-at-home-design.md › Multi-device mount sketch](quadronegro-at-home-design.md#multi-device-mount-sketch).
 
 **What** One unchecked UUID appears in nine files, each with its own hedge: "an
 unverified fourth candidate" (pool.json), "do not add a fourth candidate … until"
@@ -590,10 +654,12 @@ six.
 
 ### A3. The profile is `raid1` in one note and `RAID1c2` in another · open
 
-**Where** `docs/research/quadronegro-availability-and-threats.md:31-35`
+**Where**
+[quadronegro-availability-and-threats.md › Corrections this round adds to the record](quadronegro-availability-and-threats.md#corrections-this-round-adds-to-the-record)
 (settled: "btrfs has no `raid1c2` … `-d raid1c2` is rejected"),
-`docs/research/quadronegro-at-home-audit.md:31`,
-`docs/research/quadronegro-at-home-design.md:21,92-96,133-136`.
+[quadronegro-at-home-audit.md › Method and correction](quadronegro-at-home-audit.md#method-and-correction),
+[quadronegro-at-home-design.md › Model and invariants](quadronegro-at-home-design.md#model-and-invariants),
+[quadronegro-at-home-design.md › Strict versus degraded](quadronegro-at-home-design.md#strict-versus-degraded).
 
 **What** The availability note resolves the question the other two still ask:
 `mkfs.btrfs` accepts `raid1`, `raid1c3`, `raid1c4`, not `raid1c2`, and the prose
@@ -628,9 +694,10 @@ rejections.
 
 ### A5. Two credential schemes, two owners, one lifecycle · open
 
-**Where** `config/quadronegro/README.md:326-334`,
+**Where**
+[README.md › What this does and does not buy](../../config/quadronegro/README.md#what-this-does-and-does-not-buy),
 `config/upkeep/quadronegro.json:40-42`, `bin/quadronegro-render.py:362-374`,
-`docs/declarative-upkeep.md:687-690`.
+[declarative-upkeep.md › Open decisions for a future record](../declarative-upkeep.md#open-decisions-for-a-future-record).
 
 **What** The same key is described as a root-owned system credential
 (`/etc/credstore.encrypted/luks-<uuid>`, consumed by
@@ -654,7 +721,9 @@ unlock uses.
 ### A6. One lifecycle, two implementations, no stated authority · open
 
 **Where** `config/upkeep/quadronegro.json`, `bin/quadronegro-render.py:376-450`,
-`config/quadronegro/*.target.example`, `docs/declarative-upkeep.md:236-240,687-690`.
+`config/quadronegro/*.target.example`,
+[declarative-upkeep.md › Why `/var/mnt/quadronegro` and not `/run/media/quadronegro`](../declarative-upkeep.md#why-varmntquadronegro-and-not-runmediaquadronegro),
+[declarative-upkeep.md › Open decisions for a future record](../declarative-upkeep.md#open-decisions-for-a-future-record).
 
 **What** Unlock → mount → writers → sync → unmount → close exists twice: as the
 allocator manifest and as systemd targets plus the park oneshot. The note says
@@ -685,9 +754,10 @@ the targets stay examples and `deploy-system.sh` should not install the park uni
 
 **Where** `config/quadlet/syncthing-data.volume:16` and siblings
 (`/var/mnt/quadronegro/var/lib/<name>`),
-`docs/research/workload-provisioning.md:194-204`
+[workload-provisioning.md › Worked example: promnesia](workload-provisioning.md#worked-example-promnesia)
 (`/var/mnt/quadronegro/workloads/<name>`),
-`docs/research/multi-uid-data-access.md:158,197-198`
+[multi-uid-data-access.md › Idmapped views over subuid plumbing](multi-uid-data-access.md#idmapped-views-over-subuid-plumbing),
+[multi-uid-data-access.md › and gid together, so neither side is left at overflow](multi-uid-data-access.md#and-gid-together-so-neither-side-is-left-at-overflow)
 (`/var/mnt/quadronegro/views/<name>`).
 
 **What** Three top-level layouts coexist: `var/lib/<name>` (what the four Quadlet
@@ -704,8 +774,8 @@ consumers pointing at it.
 ### A8. Payload homes: `/var/home/<name>` or `/var/lib/workloads/<name>` · open
 
 **Where** `bin/quadronegro-render.py:184-190`,
-`config/quadronegro/README.md:84-95`,
-`docs/research/workload-isolation-and-egress.md:96`.
+[README.md › Payload users](../../config/quadronegro/README.md#payload-users),
+[workload-isolation-and-egress.md › Minimum steps to start isolating](workload-isolation-and-egress.md#minimum-steps-to-start-isolating).
 
 **What** The renderer refuses any home that is not `/var/home/<name>` or
 `/home/<name>`, and the README gives the reason (the pool is never a home, so a
@@ -721,8 +791,11 @@ isolation note's example corrected.
 
 ### A9. `"subid": "auto"` or a hand-written range · partial
 
-**Where** `docs/research/workload-provisioning.md:133,156,342-343`,
-`bin/quadronegro-render.py:196-215`, `config/quadronegro/README.md:103-153`.
+**Where**
+[workload-provisioning.md › The declaration](workload-provisioning.md#the-declaration),
+[workload-provisioning.md › What has to be built, and what must not be](workload-provisioning.md#what-has-to-be-built-and-what-must-not-be),
+`bin/quadronegro-render.py:196-215`,
+[README.md › The name and the range are both derived](../../config/quadronegro/README.md#the-name-and-the-range-are-both-derived).
 
 **What** The provisioning note's declaration uses `"subid": "auto"` and delegates
 allocation to a ledger; the renderer requires `{"start": int, "count": int}` and
@@ -744,7 +817,7 @@ computed pair.
 **What** The resource token exists to serialise access to the pool: two jobs
 holding the pool at once is exactly what the lifecycle is meant to prevent. With
 a capacity of 2 and one token per job, two pool jobs can run concurrently — and
-`jobs.json:566` already has one job taking `2`. Either the pool jobs should take
+`config/upkeep/jobs.json:566` already has one job taking `2`. Either the pool jobs should take
 the full capacity, or the free pool pieces should be declared as separate
 resources.
 
@@ -776,9 +849,13 @@ placeholder comment agrees.
 
 ### A12. Rootful or rootless — never answered, and the units assume both · open
 
-**Where** `docs/research/quadronegro-at-home-audit.md:172-174` (open question 2),
+**Where**
+[quadronegro-at-home-audit.md › Open questions for the live host](quadronegro-at-home-audit.md#open-questions-for-the-live-host)
+(open question 2),
 `config/quadlet/hister.container:1-40` vs `config/quadlet/ts6.container`,
-`deploy-system.sh:40-60,197-200`, `docs/research/quadronegro-at-home-design.md:139,243`.
+`deploy-system.sh:40-60,197-200`,
+[quadronegro-at-home-design.md › Strict versus degraded](quadronegro-at-home-design.md#strict-versus-degraded),
+[quadronegro-at-home-design.md › Containers and volumes](quadronegro-at-home-design.md#containers-and-volumes).
 
 **What** The audit asks whether the installed Podman is rootless-with-linger or
 rootful, and no later note answers it. The Quadlets are shaped by the answer:
@@ -796,7 +873,9 @@ manager installs it. This also settles M11's `systemctl --user`.
 
 ### A13. `declarative-poc.json`: fixture or proposal? And why two fixtures? · open
 
-**Where** `docs/system.md:56`, `docs/declarative-upkeep.md:230-240,600-610`,
+**Where** [system.md › 2. Component inventory](../system.md#2-component-inventory),
+[declarative-upkeep.md › Why `/var/mnt/quadronegro` and not `/run/media/quadronegro`](../declarative-upkeep.md#why-varmntquadronegro-and-not-runmediaquadronegro),
+[declarative-upkeep.md › What is deliberately not done](../declarative-upkeep.md#what-is-deliberately-not-done),
 `config/upkeep/declarative-poc.json`, `tests/upkeep-poc/manifest.json`.
 
 **What** The inventory row now calls `declarative-poc.json` "the test fixture for
@@ -815,7 +894,8 @@ wording and delete the duplication).
 ### A14. The park service hardcodes the mount unit's name · open
 
 **Where** `bin/quadronegro-render.py:433` (`After=var-mnt-quadronegro.mount`),
-`bin/quadronegro-render.py:99-104` (the `mount_unit()` helper), `pool.json:12`.
+`bin/quadronegro-render.py:99-104` (the `mount_unit()` helper),
+`config/quadronegro/pool.json:12`.
 
 **What** The mount point is declared and the unit name is derived everywhere
 except one literal in the park service's `After=`. Today the two agree; a
@@ -831,9 +911,12 @@ renderer's own tests cover a renamed mount point).
 
 ### A15. The `u0_` prefix and the uid range have no definition · partial
 
-**Where** `config/quadronegro/README.md:79-153` (`u0_a200` / uid 10200),
-`docs/research/workload-isolation-and-egress.md:96` (`u0_syncthing` / 10201),
-`docs/research/workload-provisioning.md:205` (`promnesia` / 10204),
+**Where** [README.md › Payload users](../../config/quadronegro/README.md#payload-users)
+(`u0_a200` / uid 10200),
+[workload-isolation-and-egress.md › Minimum steps to start isolating](workload-isolation-and-egress.md#minimum-steps-to-start-isolating)
+(`u0_syncthing` / 10201),
+[workload-provisioning.md › Worked example: promnesia](workload-provisioning.md#worked-example-promnesia)
+(`promnesia` / 10204),
 `bin/quadronegro-render.py:181-184` (uid range 1000-59999, `USER_RE`).
 
 **What** Three payload users, two conventions: `u0_a200` (with `u0_syncthing`
@@ -861,7 +944,8 @@ decision in code where the process expects a record.
 
 ### O1. `pool.json` is a strict schema over four unverified facts · open
 
-**Where** `config/quadronegro/pool.json`, `bin/quadronegro-render.py:50-56,113-208,410-450`.
+**Where** `config/quadronegro/pool.json`,
+`bin/quadronegro-render.py:50-56,113-208,410-450`.
 
 **What** Every field is required, unknown fields are errors, and four of the
 values cannot be confirmed on this host (the three member UUIDs and the
@@ -915,7 +999,8 @@ written for, and only the dropout case needs an answer.
 
 ### O3. The interim inhibitor is specified in detail before it is observed · open
 
-**Where** `config/quadronegro/README.md:336-368`,
+**Where**
+[README.md › Shutdown is refused while the pool is mounted](../../config/quadronegro/README.md#shutdown-is-refused-while-the-pool-is-mounted),
 `bin/quadronegro-render.py:258-296` (the `quadronegro-inhibit` unit).
 
 **What** The README states the observable behaviour of `systemd-inhibit
@@ -941,7 +1026,8 @@ the machine — and `waits on A12` for the writers' own locks that would replace
 
 ### O4. Per-unit Quadlet policy is pinned with no shared rule · open
 
-**Where** `config/quadlet/{hister,syncthing,transmission,ts6,globalping-probe}.container`.
+**Where**
+`config/quadlet/{hister,syncthing,transmission,ts6,globalping-probe}.container`.
 
 **What** Five units decide health checks, `StopTimeout`, `Pull=`, `PublishPort=`,
 `[Install]` presence and bind-vs-volume independently, each with a comment
@@ -977,7 +1063,9 @@ invariants") citing the code, or folding each into the DR it belongs to.
 
 ### O6. The allocator schema is pinned while its own open list says parts are unsettled · open
 
-**Where** `docs/declarative-upkeep.md:594-610,687-690`,
+**Where**
+[declarative-upkeep.md › What is deliberately not done](../declarative-upkeep.md#what-is-deliberately-not-done),
+[declarative-upkeep.md › Open decisions for a future record](../declarative-upkeep.md#open-decisions-for-a-future-record),
 `bin/upkeep-everything-2.py:800-807`, `config/upkeep/jobs.json`,
 `tests/upkeep-poc/run.sh`.
 
@@ -1017,7 +1105,8 @@ where no amount of reading settles which is right.
 
 ### X1. "Both come from the same declaration" — they do not · open
 
-**Where** `docs/declarative-upkeep.md:236-240`,
+**Where**
+[declarative-upkeep.md › Why `/var/mnt/quadronegro` and not `/run/media/quadronegro`](../declarative-upkeep.md#why-varmntquadronegro-and-not-runmediaquadronegro),
 `config/upkeep/quadronegro.json:40-42`, `config/quadronegro/pool.json:18-30`.
 
 **What** The note says `quadronegro.json` "exercises the same lifecycle through
@@ -1037,7 +1126,8 @@ here is the check". A harness that compares the two would be better than either.
 
 ### X2. The README describes drop-ins the renderer does not render · open
 
-**Where** `config/quadronegro/README.md:326-334`,
+**Where**
+[README.md › What this does and does not buy](../../config/quadronegro/README.md#what-this-does-and-does-not-buy),
 `bin/quadronegro-render.py:362-374`, `config/quadronegro/pool.json:18-30`.
 
 **What** See M2/A5. Stated as a contradiction: the README says the
@@ -1058,7 +1148,9 @@ choice.
 
 ### X4. USB members are in the pool and recommended out of it · open
 
-**Where** `docs/research/quadronegro-availability-and-threats.md:222` ("USB out of
+**Where**
+[quadronegro-availability-and-threats.md › Availability arithmetic](quadronegro-availability-and-threats.md#availability-arithmetic)
+("USB out of
 the pool … recommended"), `config/quadronegro/pool.json:18-30` (three members,
 USB among them per the audit),
 `config/quadronegro/quadronegro-park.service.example:93-95` ("a LUKS backup disk
@@ -1106,7 +1198,8 @@ when the toolchain was finally reachable and `lint.sh` was read against it.
 
 ### Y1. Three `§` characters in `docs/system.md` were replaced by backticks · open
 
-**Where** `docs/system.md:84` — the inventory row for the gate, which should
+**Where** [system.md › 2. Component inventory](../system.md#2-component-inventory) — the
+inventory row for the gate, which should
 read ``links/anchors/§ cites`` and now reads ``links/anchors/` cites``; `:145`
 — the execution-map section-8 cite, where the `§` became a backtick before the
 `8` and the link it followed kept its brackets; `:179` — the execution-map
@@ -1126,7 +1219,8 @@ the import carry the work as found.
 
 ### Y2. The gate cannot see doc-named asserts that the library lacks · open
 
-**Where** `docs/spec-check.mjs`, `docs/research/workload-provisioning.md:243-254`,
+**Where** `docs/spec-check.mjs`,
+[workload-provisioning.md › Worked example: promnesia](workload-provisioning.md#worked-example-promnesia),
 `bin/upkeep_asserts.py:29-35`.
 
 **What** M6 exists because nothing checks that a documented `assert` kind is
@@ -1144,7 +1238,8 @@ converts several manual findings into a check.
 
 ### Y3. Nothing states the toolchain, so a missing `python3` or `cmp` reads as a failing tree · open
 
-**Where** `tests/deploy-system/run.sh`, `tests/upkeep-poc/run.sh`, `deploy-system.sh:69-71`
+**Where** `tests/deploy-system/run.sh`, `tests/upkeep-poc/run.sh`,
+`deploy-system.sh:69-71`
 and `:150`, `lint.sh:19-20`.
 
 **What** Both harnesses and all five python tools assume a bare `python3`, and
@@ -1200,7 +1295,8 @@ prose in `docs/system.md` and `docs/execution-map.md`.
 
 **Settled by** A repository `.mise.toml` (or `mise.toml`) pinning
 `shfmt`, `shellcheck` and `node`, so `lint.sh`'s `mise exec` form resolves
-without per-host configuration — the same fix `docs/execution-map.md:20`
+without per-host configuration — the same fix
+[execution-map.md › Dotfiles — Expected Execution Map](../execution-map.md#dotfiles-expected-execution-map)
 already documents as "3.14.1 + shellcheck" without a mechanism.
 
 **Start** `now`.
