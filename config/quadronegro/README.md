@@ -87,7 +87,7 @@ host identity, its scratch home, its groups, and a subid range:
   "uid": 10200,
   "home": "/var/home/u0_a200",
   "groups": ["media-ro"],
-  "subid": {"start": 524288, "count": 65536},
+  "subid": {"start": 603455488, "count": 65536},
   "linger": true
 }
 ~~~
@@ -100,8 +100,41 @@ the pool is never a home, because a parked disk would take logind,
 through a bind mount inside its own home (`~/quadronegro`), which is a later
 step; `pool.json` only declares the identity.
 
-Subid ranges are a ledger: allocated once, never reused. A changed range maps
-wrong ids silently, which is why overlap is an error rather than a warning.
+#### The name and the range are both derived
+
+Two conventions, borrowed from the Android profile work in
+`~/agentcontainer/androidfied-bazzite` (`android-user-create-example.sh`, and
+`docs/d252-androidfied-bazzite.md` for the reasoning), so that neither number is
+a decision anybody has to remember:
+
+- **The name is `u0_a<NNN>` and the uid is `10000 + NNN`** — Android's
+  `u0_a301` is uid 10301. The block starts at 10000 so payload ids never collide
+  with the login users (1000–9999) and stay inside the renderer's 1000–59999.
+- **The subid range is `start = 524288 + (uid - 1000) * 65536`, count 65536** —
+  the same slice Fedora's `useradd` hands out sequentially from 524288. Derived
+  from the uid, it needs no ledger file, cannot collide with another payload
+  entry (the renderer already rejects a duplicate uid), and cannot drift when
+  entries are added, removed or reordered.
+
+That arithmetic is why the example above changed. The range written here used to
+be `524288`, which is **uid 1000's own slice** — the operator's — so the first
+payload user would have taken the login account's rootless Podman range. For
+`u0_a200` (uid 10200) the derived start is `524288 + 9200 * 65536 = 603455488`.
+
+**One host fact this collides with.** Fedora's `/etc/login.defs` caps the
+allocation at `SUB_UID_MAX 600100000`, and the derived start passes that at uid
+10149 — so every payload user in the 10000+ block except the first ~148 lands
+above the cap the `useradd` tooling enforces. Nothing in the kernel cares, and
+Podman reads `/etc/subuid` directly, so the range works; what does not work is
+asking `useradd`/`usermod` to allocate it, which is one more reason the renderer
+writes the file itself. The alternative is raising `SUB_UID_MAX` on the host,
+since 600100000 was chosen when 65536 per user was expected to run out at ~9149
+accounts — not when the ids start at 10000.
+
+Two things this convention does not decide on its own, and the deploy does not
+check: a range already present in the host's `/etc/subuid` for a *foreign* user,
+and reuse of a uid whose payload was deleted (the derived range returns with it).
+The renderer's overlap check only sees the declaration.
 
 ## The workflow
 
@@ -156,6 +189,90 @@ because it was never waiting on that unit.
 The `BindsTo=` follows the same rule in reverse: a member that disappears - a
 cable, or `cryptsetup close` typed by hand - stops the mount before btrfs sees a
 half-device.
+
+## Unlocking with a TPM2-bound keyslot
+
+The passphrase above is one option, not the only one. A LUKS2 keyslot can hold a
+secret sealed by this machine's TPM instead, and that is the shape this directory
+should move to: it puts **nothing on the root partition** that an attacker who
+copies the disk could use, because the sealed blob lives in the LUKS header on the
+member itself. `docs/research/key-custody.md` carries the reasoning and the limits;
+this section is only the procedure.
+
+### The shape to prefer: a TPM2 keyslot (no declaration change)
+
+~~~sh
+# 1. Is there a usable TPM2? Do not guess: a host without one is exactly the
+#    case that silently degrades the other shape (below).
+systemd-creds has-tpm2 && echo 'TPM2 available'
+
+# 2. Enroll a token on each member. --tpm2-with-pin=yes keeps the unlock
+#    attended, which is what the rest of this directory assumes; without it the
+#    pool unlocks unattended for anyone holding the machine.
+for uuid in 3ddf2a7e-ca8a-42a7-be96-27cbdf1ca49b \
+            1e062823-d885-40bc-a3c3-2f62f93a4f05 \
+            09e568da-76c4-4dd9-8198-9be1c36aa223; do
+	sudo systemd-cryptenroll --tpm2-device=auto --tpm2-pcrs=7 \
+		--tpm2-with-pin=yes /dev/disk/by-uuid/"$uuid"
+done
+
+# 3. Verify: the token names its PCRs, and the passphrase keyslot is still there.
+sudo cryptsetup luksDump /dev/disk/by-uuid/<member-uuid> | sed -n '/Tokens:/,$p'
+sudo cryptsetup luksDump /dev/disk/by-uuid/<member-uuid> | sed -n '/^Keyslots:/,/^Tokens:/p'
+~~~
+
+Nothing else changes. `pool.json` keeps `"key": "none"`, the rendered crypttab
+keeps `none  noauto`, and `systemd-cryptsetup` tries the LUKS2 token before it
+prompts (`bin/quadronegro-render.py` says so in the crypttab comment). The unlock
+is still `systemctl start quadronegro-pool.target`, with a PIN entry instead of a
+passphrase.
+
+Keep the passphrase keyslot. It is the only way back in after a cleared TPM or a
+firmware update that moved PCR 7, and `systemd-cryptenroll` leaves it alone
+unless you ask it not to.
+
+### The alternative: a TPM-bound credential (the renderer's `credential` field)
+
+Only if a key file must stay in the flow. The key becomes a keyslot, then the copy
+that unlocks it is encrypted so that **this host and this TPM** are both needed:
+
+~~~sh
+sudo dd if=/dev/urandom of=/root/luks-<uuid>.key bs=64 count=1
+sudo cryptsetup luksAddKey /dev/disk/by-uuid/<member-uuid> /root/luks-<uuid>.key
+sudo systemd-creds encrypt --with-key=host+tpm2 --name=luks-key \
+	/root/luks-<uuid>.key /etc/credstore.encrypted/luks-<uuid>
+sudo shred -u /root/luks-<uuid>.key
+~~~
+
+Then declare it — `credential` and `key` are mutually exclusive, so the `key` field
+goes away:
+
+~~~json
+{"uuid": "3ddf2a7e-ca8a-42a7-be96-27cbdf1ca49b",
+ "credential": "/etc/credstore.encrypted/luks-3ddf2a7e-ca8a-42a7-be96-27cbdf1ca49b",
+ "timeout_start_sec": 90}
+~~~
+
+`bin/quadronegro-render.py plan` then shows a new drop-in per member carrying
+`LoadCredentialEncrypted=luks-key:` and an `ExecStart=` that hands the decrypted
+credential to `systemd-cryptsetup attach`, and `deploy-system.sh` installs it.
+
+**`--with-key=host+tpm2` is not optional.** The default, `auto`, uses the TPM when
+it finds one and falls back to the host secret alone when it does not — and the
+host secret is `/var/lib/systemd/credential.secret`, on the root partition. A
+credential made with `auto` on a host whose TPM was not detected is therefore
+decryptable from exactly the disk copy this section is meant to defeat, and nothing
+in the file says which kind it is. `host+tpm2` refuses to create the file instead.
+
+### What this does and does not buy
+
+- It defeats a stolen disk, **including** a copy of the root partition.
+- Without `--tpm2-with-pin=yes` it does not defeat a machine-in-hand attacker: the
+  TPM unseals for whoever boots it.
+- PCR 7 moves when firmware, `db` or the kernel's Secure Boot state changes, and the
+  token then refuses. That is a re-enrolment chore, not a data-loss event, because
+  the passphrase keyslot is still there.
+- Nothing here protects the key once it is unsealed and in RAM.
 
 ## Two homes, one name
 

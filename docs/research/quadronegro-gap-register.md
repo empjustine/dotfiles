@@ -62,62 +62,110 @@ uses, because this is the same kind of list for a narrower subject.
 Something is named and relied on, but no artifact implements it, or the shape
 stops one step before an observable end state.
 
-### M1. Nothing decides whether the pool is up at boot or only in an attended window · open
+### M1. "What is up at boot" is answered; what runs when nothing does is not · partial
 
-**Where** `deploy-system.sh:209-211`, `config/quadronegro/pool.json:14-17`,
+**Where** `deploy-system.sh:209-211`, `config/quadronegro/pool.json:14-30`,
 `bin/quadronegro-render.py:347-352`, `docs/research/quadronegro-at-home-audit.md:178-179`.
 
-**What** The corpus holds both shapes at once and never chooses. The deploy
-prints `systemctl start quadronegro-pool.target` and
-`systemctl enable quadronegro-parked.target` and takes neither action, so out of
-the box the host boots into neither state. The renderer's comments assume the
-attended reading ("the pool is started while someone is at the machine, not at
-boot", so a `ConditionPathExists=!/dev/mapper/…` skip is harmless), while the
-parked-target design assumes the boot reading (something must be enabled at boot
-for the parked state to mean anything), and the shutdown inhibitor in the README
-assumes the mount is normally up. The audit's own open question 4 ("does any
-workload need the pool mounted continuously, or can it be a maintenance
-window?") is still unanswered, and it is the question every other lifecycle
-decision hangs from — including whether the allocator or systemd owns shutdown.
+**What** The original entry asked whether the pool is up at boot or only in an
+attended window, as if "the pool" were one thing. The owner's answer splits it,
+and the split is the settlement:
 
-**Settled by** One answer: is the pool (a) mounted from boot, (b) mounted only
-while the owner is present, or (c) mounted to a schedule? Then: which target is
-enabled, and does `quadronegro-parked.target` ship enabled by the deploy or by a
-documented manual step?
+- **The data directory** (`/var/mnt/quadronegro`) needs no initialisation. The
+  most it needs is a safe unmount, and that is the close pass's job.
+- **The LUKS members** are locked and unlocked by hand, by the owner, for now.
+  That is the operative answer to "boot or attended": attended, for as long as
+  the unlock is a passphrase. TPM2 enrolment would change it (M2), which is why
+  the two entries have to be decided together.
+- **The btrfs filesystem** is not a pool that other layers see. A multi-device
+  btrfs RAID1 filesystem presents one UUID and mounts from any complete set of
+  members; the members are not visible to anything until someone unlocks them.
+  So there is nothing for a boot path to assemble, and no pool to "exist" before
+  an unlock.
 
-**Start** `now` for writing the three shapes down as the choice itself — the
-renderer already supports all three, so the answer only says which command the
-deploy prints last.
+What survives is narrower and not about state at boot: nothing runs when the
+owner shuts down or reboots without parking first. The inhibitor refuses a
+shutdown while the pool is mounted (the README documents that, with its four
+escape hatches), and the close pass `sync`s, unmounts and closes only when
+`quadronegro-parked.target` is started. So a reboot from the pool state is
+prevented rather than handled, and `quadronegro-parked.target` ships disabled by
+deploy (`deploy-system.sh:211` prints the enable and does not run it) — meaning
+the protected path is off until someone types it.
 
-### M2. No artifact creates the key file the durable credential path assumes · open
+**Settled by** Two small answers: does `quadronegro-parked.target` ship enabled
+(so a reboot cannot happen from the pool state) or is the inhibitor alone the
+contract, and does an attended unlock ever need a boot-time unit at all — the
+second is answered "no" by the owner's distinction above, so only the first is
+really open.
 
-**Where** `config/quadronegro/README.md:166-170`,
-`config/quadronegro/pool.json:18-30`, `bin/quadronegro-render.py:165-172,362-374`,
-`config/upkeep/quadronegro.json:40-42`.
+**Start** `now`. Unlike the original entry, nothing downstream waits on this: no
+unit changes, only whether the deploy enables the parked target.
 
-**What** Three positions, none of them a working installation. (1) The README
-states the durable key copy is root-owned at
-`/etc/credstore.encrypted/luks-<uuid>` and is "referenced by the rendered
-`LoadCredentialEncrypted=` drop-ins". (2) The renderer only emits
-`LoadCredentialEncrypted=` when a member declares a `credential` field, and
-`pool.json` declares `"key": "none"` for all three members, so nothing is
-rendered today. (3) The lifecycle manifest reads
+### M2. Nothing creates the key material, and nothing requires it to be TPM-bound · partial
+
+**Where** `config/quadronegro/README.md:283-287,307-325`,
+`config/quadronegro/pool.json:18-30`, `bin/quadronegro-render.py:139-150,362-374`,
+`config/upkeep/quadronegro.json:40-42`, `docs/research/key-custody.md:54-91`.
+
+**What** The owner's requirement, stated here because no file states it: **a key
+must not be usable by an adversary who takes the system offline and copies the
+root partition.** Today nothing in the tree meets it, and nothing tries.
+
+Three positions, none of them a working installation. (1) The README states the
+durable key copy is root-owned at `/etc/credstore.encrypted/luks-<uuid>` and is
+"referenced by the rendered `LoadCredentialEncrypted=` drop-ins". (2) The
+renderer only emits `LoadCredentialEncrypted=` when a member declares a
+`credential` field, and `pool.json` declares `"key": "none"` for all three
+members, so nothing is rendered today. (3) The lifecycle manifest reads
 `${HOME}/.config/credstore.encrypted/luks-<uuid>` — a user-level path in a
 different store, described in the README as "the interim/rollback copy". Nothing
-in the tree writes, encrypts, rotates or validates any of these files:
-`deploy-system.sh` installs units and merges `/etc/crypttab`, `/etc/subuid`,
-`/etc/subgid`, and seeds only the probe token.
+in the tree writes, encrypts, rotates or validates any of these files.
 
-**Settled by** Where the key material lives (system credentials under
-`/etc/credstore.encrypted` or user credentials under
-`$XDG_CONFIG_HOME/credstore.encrypted` or both, and if both, which is
-authoritative during an unlock), plus which command seeds the authoritative copy
-and what the renderer should do when a member's credential is absent but the
-policy requires one.
+Against the owner's requirement, each of the three is worse than it looks:
 
-**Start** `now` for the decision text; the seeding step is what waits on it. This
-is also `declarative-upkeep.md`'s own open item "whether credentials are user or
-system credentials", still open.
+- `systemd-creds encrypt` with its default `--with-key=auto` uses the host secret
+  **and** the TPM2 when one is detected, but falls back to the host secret alone
+  silently when it is not. The host secret is `/var/lib/systemd/credential.secret`
+  — on the root partition. So the same copy the adversary takes is enough to
+  decrypt an `auto` credential made on a host without a detected TPM, and nothing
+  in the tree would say which kind it made.
+- The manifest's user-level store is on `/var/home`, also the root partition, and
+  reachable by the workload uid the manifest runs as.
+- `"key": "none"` with LUKS2 tokens is the *one* path that already satisfies the
+  requirement, because a TPM2 keyslot seals inside the LUKS header on the member
+  disk: nothing on the root partition to copy. `bin/quadronegro-render.py:455-457`
+  already says so ("a TPM2-bound keyslot unlocks with no secret on disk"), and
+  no member has one.
+
+`docs/research/key-custody.md` already carries the reasoning and the limits — a
+machine-in-hand attacker can boot it, PCR 7 is brittle across firmware updates,
+the passphrase keyslot stays as the escape from a cleared TPM — and neither the
+pool README nor the register had turned any of it into a procedure. The
+procedure now exists as `config/quadronegro/README.md` § *Unlocking with a
+TPM2-bound keyslot*: the token shape (`systemd-cryptenroll`, no declaration
+change, recommended) and the credential shape (`systemd-creds encrypt
+--with-key=host+tpm2`, which uses the renderer's existing `credential` field),
+with the check that distinguishes a TPM-bound credential from a host-only one.
+
+**Still open** (why this is `partial`):
+
+- whether a TPM2 keyslot is enrolled with `--tpm2-with-pin=yes` — without a PIN
+  the pool unlocks unattended, which contradicts M1's attended answer, and with
+  a PIN the unlock is attended by construction. This is one word in the
+  procedure and it decides the threat model (machine-in-hand, not just
+  disk-in-hand).
+- whether the passphrase keyslot stays (key-custody says yes, as the escape from
+  a cleared TPM) and therefore whether anything rotates it;
+- whether the renderer should refuse a `credential` whose file is not
+  TPM-bound — it cannot tell today, and `systemd-creds decrypt
+  --with-key=host+tpm2` is the only check.
+
+**Settled by** PIN or no PIN, then the same seeding question as before: which
+store is authoritative (`/etc/credstore.encrypted` for the renderer's path,
+`$XDG_CONFIG_HOME` for the manifest's), and which command creates it.
+
+**Start** `now` for the only piece that needs a decision; the procedure is
+written and needs no code.
 
 ### M3. The five live-host questions have no owner, no step and no record · open
 
@@ -161,29 +209,68 @@ One of them should then be deleted.
 **Start** `now` for the choice, since the renderer's `users` shape is already a
 working precedent to compare against; the code waits on the choice.
 
-### M5. The uid/subid ledger has two incompatible shapes and no implementation · open
+### M5. The uid/subid ledger has two incompatible shapes · partial, decided
 
 **Where** `docs/research/workload-provisioning.md:54,133,156,342-343`,
-`bin/quadronegro-render.py:174-200`, `config/quadronegro/README.md:79-102`.
+`bin/quadronegro-render.py:174-215`, `config/quadronegro/README.md:79-137`,
+`~/agentcontainer/androidfied-bazzite/android-user-create-example.sh`,
+`~/agentcontainer/docs/d252-androidfied-bazzite.md:110`.
 
 **What** Two ledgers, both unimplemented. The provisioning note wants
 `"subid": "auto"` resolved against "a JSON file with the assigned numbers,
-checked for collisions and never decremented"; the README wants the number
-written into the declaration by hand, with the allocator refusing an overlap
+checked for collisions and never decremented"; the README wanted the number
+written into the declaration by hand, with the renderer refusing an overlap
 ("Subid ranges are a ledger: allocated once, never reused"). The renderer
 implements only the second, and would reject `"subid": "auto"` outright
-(`require(subid, "start", …, int)`). Neither shape has a file, a writer or a
-free-list query. `545db2db`-style risk: a changed range silently maps ids wrong,
-which is why the renderer makes an overlap an error rather than a warning — but
-nothing prevents two declarations from taking the same range.
+(`require(subid, "start", …, int)`). Neither shape had a file, a writer or a
+free-list query.
 
-**Settled by** Is the ledger the declaration itself (hand-assigned, reviewed in
-git) or a separate state file the renderer reads and updates? If the former, say
-so and delete `"auto"`; if the latter, it needs a path, a shape and a collision
-rule.
+**Settled (owner, this session): neither — derive it from the uid**, using the
+androidfied-bazzite profile work as the reference. That example computes
+`(10301 - 1000) * 65536 + 524288` for `u0_a301`, which is exactly the slice
+Fedora's `useradd` assigns sequentially from 524288, and states the intent in
+`d252`: "Fedora's `useradd` assigns each account a 65536-range subuid/subgid
+slice automatically, so podman rootless works in a fresh profile out of the box."
 
-**Start** `now` for the decision; the README's version already works for one
-user and only breaks at the second.
+So the rule is arithmetic, not bookkeeping:
+
+- name `u0_a<NNN>`, uid `10000 + NNN` (Android's `u0_a301` = 10301);
+- `start = 524288 + (uid - 1000) * 65536`, `count` 65536.
+
+That makes the range a pure function of the uid: no ledger file, no `"auto"` to
+resolve, no collisions (the renderer already rejects a duplicate uid), and no
+drift when entries are added, removed or reordered. It also fits the renderer's
+own limits — for the highest uid it allows (59999) the start is 3 867 082 752,
+inside a 32-bit uid.
+
+**One collision found while checking it, against the host rather than the tree:**
+`/etc/login.defs` on the Fedora host carries `SUB_UID_MIN 524288` and
+`SUB_UID_MAX 600100000`, and the formula passes that cap at uid 10149. So the
+derived range for almost the whole `10000+` block sits above what the `useradd`
+tooling will allocate — including androidfied-bazzite's own example (`u0_a301` →
+610074624). The kernel does not care and Podman reads `/etc/subuid` directly, so
+the range works; the cap is a `login.defs` policy that assumed 65536 per user
+starting at uid 1000. Recorded in `config/quadronegro/README.md` with the two
+ways out (raise `SUB_UID_MAX`, or keep writing the file and never ask `useradd`).
+
+**And it falsified the example that was there.** The README's illustration used
+`"start": 524288`, which is uid 1000's own slice — the operator's — so the first
+payload user would have taken the login account's rootless range. Corrected to
+`603455488` in `config/quadronegro/README.md`, where the rule now lives.
+
+**Still open** (why this is `partial`, not `resolved`): the renderer requires a
+literal `{start, count}` and has no derivation, so the declaration format and the
+rule disagree until one of them moves; and two cases no check covers — a range
+already in the host's `/etc/subuid` for a foreign user, and reuse of a uid
+whose payload was deleted (the derived range comes back with it, which is the
+one "never reused" case the arithmetic cannot see).
+
+**Settled by** Whether the renderer accepts `"subid": "derived"` (or omits the
+field) and computes it, or the README's rule stays prose that a human applies —
+and whether `deploy-system.sh` grows a check against the host's existing
+`/etc/subuid`.
+
+**Start** `now`; it is one branch in the renderer's member loop.
 
 ### M6. Five assert kinds the notes use do not exist in the assert library · open
 
@@ -271,7 +358,7 @@ This is the entry most likely to be answered wrongly by guessing, because "run
 
 **Where** `bin/quadronegro-render.py:113-121,323-352`,
 `config/quadronegro/quadronegro-park.service.example:88-98`,
-`config/quadronegro/README.md:154-176`.
+`config/quadronegro/README.md:170-192`.
 
 **What** The renderer's refusals (no `nofail`, no hyphen, no duplicate UUID) are
 the only guard, and they run at render time, not at boot. When a member is
@@ -286,7 +373,8 @@ described at all, and that is the state an operator actually meets.
 target is entered unconditionally on a mount failure (`OnFailure=`) or only by
 an explicit command.
 
-**Start** `now` — writing the two procedures needs no decision beyond M1.
+**Start** `now` — writing the two procedures needs no decision beyond M1, which
+is now narrow: nothing about a failed mount depends on when the pool is up.
 
 ### M11. No unit or timer runs the allocator, and no scope decides which manager · open
 
@@ -399,7 +487,7 @@ rejections.
 
 ### A5. Two credential schemes, two owners, one lifecycle · open
 
-**Where** `config/quadronegro/README.md:158-172`,
+**Where** `config/quadronegro/README.md:175-190`,
 `config/upkeep/quadronegro.json:40-42`, `bin/quadronegro-render.py:362-374`,
 `docs/declarative-upkeep.md:687-690`.
 
@@ -460,7 +548,7 @@ consumers pointing at it.
 ### A8. Payload homes: `/var/home/<name>` or `/var/lib/workloads/<name>` · open
 
 **Where** `bin/quadronegro-render.py:184-190`,
-`config/quadronegro/README.md:82-89`,
+`config/quadronegro/README.md:84-95`,
 `docs/research/workload-isolation-and-egress.md:96`.
 
 **What** The renderer refuses any home that is not `/var/home/<name>` or
@@ -475,19 +563,22 @@ isolation note's example corrected.
 
 **Start** `now`.
 
-### A9. `"subid": "auto"` or a hand-written range · open
+### A9. `"subid": "auto"` or a hand-written range · partial
 
 **Where** `docs/research/workload-provisioning.md:133,156,342-343`,
-`bin/quadronegro-render.py:196-208`, `config/quadronegro/README.md:92-102`.
+`bin/quadronegro-render.py:196-215`, `config/quadronegro/README.md:103-137`.
 
 **What** The provisioning note's declaration uses `"subid": "auto"` and delegates
 allocation to a ledger; the renderer requires `{"start": int, "count": int}` and
-rejects a string with a type error the author will read as a bug. The README
-describes the second and calls it a ledger without saying where the numbers live.
+rejects a string with a type error the author will read as a bug. M5 settles what
+the numbers mean — derived from the uid — but leaves the syntax split: the
+provisioning note still shows `"auto"`, which the renderer still refuses.
 
-**Settled by** The M5 decision.
+**Settled by** M5's implementation branch: if the renderer derives, "auto" is the
+natural spelling; if a human applies the rule, the note's example has to show the
+computed pair.
 
-**Start** `waits on M5`.
+**Start** `now` — it is a one-line change to whichever document loses.
 
 ### A10. `extdisk` capacity is 2 while every pool job takes 1 · open
 
@@ -582,24 +673,28 @@ renderer's own tests cover a renamed mount point).
 
 **Start** `now` — it is a one-line change plus a test, whichever way it goes.
 
-### A15. The `u0_` prefix and the uid range have no definition · open
+### A15. The `u0_` prefix and the uid range have no definition · partial
 
-**Where** `config/quadronegro/README.md:82-89` (`u0_a200` / uid 10200),
+**Where** `config/quadronegro/README.md:79-137` (`u0_a200` / uid 10200),
 `docs/research/workload-isolation-and-egress.md:96` (`u0_syncthing` / 10201),
 `docs/research/workload-provisioning.md:205` (`promnesia` / 10204),
 `bin/quadronegro-render.py:181-184` (uid range 1000-59999, `USER_RE`).
 
 **What** Three payload users, two conventions: `u0_a200` (with `u0_syncthing`
-beside it) and a bare `promnesia`. The `u0_` prefix presumably means
-"android-like user 0", borrowed from Android's `u0_a…` naming that the multi-uid
-note uses as its model, but nothing says so, and nothing says whether the prefix
-is load-bearing (one per pool generation? per host user?) or decorative. The
-uids draw from 10200/10201/10204, so there is also a block convention with no
-stated rule; `USER_RE` and the 1000-59999 range are the only definition of what a
-payload name may be.
+beside it) and a bare `promnesia`. The `u0_` prefix is Android's `u0_a…`, which
+`docs/research/multi-uid-data-access.md` uses as its model, and nothing said so.
 
-**Settled by** The naming rule for payload users and the uid block they draw
-from, written next to the ledger decision (M5).
+**Settled (M5):** `u0_a<NNN>` for an Android-shaped payload uid, `10000 + NNN`, and
+the uid picks the subid range arithmetically. So the prefix is load-bearing (it is
+the uid block, not decoration) and the examples are now wrong in a specific way —
+`u0_syncthing` fits no block, and `promnesia` carries no block at all.
+
+**Still open:** whether a payload that is *not* app-shaped gets a second family
+(`u0_s…` for services?) or all payloads take `u0_a<NNN>` regardless, and whether
+the uids already cited in the notes (10201, 10204) are grandfathered or renamed.
+
+**Settled by** Renaming or keeping those two examples, which is one paragraph in
+whichever note owns each, and the renderer's `USER_RE` if a second family appears.
 
 **Start** `now`.
 
@@ -645,15 +740,17 @@ is also in tension with the same file's rationale that "the pool is started
 while someone is at the machine, not at boot" (M1): attended means the timeouts
 can be short and loud, boot means 90 s per member is a boot delay nobody chose.
 
-**Settled by** Which reading is real (M1), then recomputing the three numbers from
-it and writing the relationship beside them — including whether a member timeout
-close to or above the job timeout should be a renderer error.
+**Settled by** Recomputing the three numbers against M1's answer (attended, by
+hand, until a TPM2 keyslot with a PIN exists — M2), then writing the relationship
+beside them, including whether a member timeout close to or above the job
+timeout should be a renderer error.
 
-**Start** `waits on M1`.
+**Start** `now`; M1 no longer blocks it, and the attended reading it settles on is
+the one the numbers were implicitly written for.
 
 ### O3. The interim inhibitor is specified in detail before it is observed · open
 
-**Where** `config/quadronegro/README.md:174-200`,
+**Where** `config/quadronegro/README.md:292-325`,
 `bin/quadronegro-render.py:258-296` (the `quadronegro-inhibit` unit).
 
 **What** The README states the observable behaviour of `systemd-inhibit
@@ -775,7 +872,7 @@ here is the check". A harness that compares the two would be better than either.
 
 ### X2. The README describes drop-ins the renderer does not render · open
 
-**Where** `config/quadronegro/README.md:166-170`,
+**Where** `config/quadronegro/README.md:283-287`,
 `bin/quadronegro-render.py:362-374`, `config/quadronegro/pool.json:18-30`.
 
 **What** See M2/A5. Stated as a contradiction: the README says the
@@ -982,6 +1079,7 @@ first.
 | A13 | Say which role `declarative-poc.json` has, and whether the harness should use it |
 | O5 | Turn the renderer's refusals into a record, or fold them into DR-054 |
 | Y2 | Gate leg that validates fenced JSON in the docs against the allocator's schema |
+| M2 | Enrol a TPM2 keyslot (the procedure now exists in the pool README; only the PIN is a decision) |
 | M3 | One host session answering the ten questions (unblocks A2, A12, X4, A11) |
 | O3 | One live test of the shutdown inhibitor (confirms or narrows the README's claim) |
 
@@ -990,25 +1088,28 @@ a record, and several of them are the same decision):
 
 | Entry | Work | After |
 | --- | --- | --- |
-| M1 | Which pool state boots | — |
-| A6 | Which lifecycle is authoritative (systemd targets or allocator) | M1 |
+| M2 | PIN or no PIN on the TPM2 keyslot — it decides whether the pool can unlock unattended | — |
+| A6 | Which lifecycle is authoritative (systemd targets or allocator) | — |
 | A12 | Which manager owns the writers | M3 |
 | M2/A5 | Which credential store is authoritative, and who seeds it | — |
-| M5 | Ledger shape, or no ledger | A6 |
 | A4 | Hardened mount options or not | — |
 | A7/A8 | Pool layout and payload homes | — |
 | M11 | What runs the allocator, and against which manager | A6, A12 |
-| A9/A15 | Payload naming and uid block | M5 |
+| M1 | Whether the deploy enables `quadronegro-parked.target` | — |
+| M5 | Whether the renderer derives `subid` from the uid, or the rule stays prose | — |
+| A9/A15 | Spelling: what `workload-provisioning.md` shows, and whether a second name family exists | M5 |
 
 **Needs code before it can be written**: O1 and O2 (recomputed timeouts — O1's
-verification step does not exist, and O2's numbers depend on M1), M6 and M7
-(assert kinds and the `.owner` marker, once the decision behind them lands), M8
-(the launcher, also A12), and O4/O6 (schema hardening, which needs the mechanism
-that would apply it). M4, M9 and M10 are decisions and prose, so they sit in the
-tables above — M4 and M9 as shape decisions, M10 as repair.
+verification step does not exist), M6 and M7 (assert kinds and the `.owner`
+marker, once the decision behind them lands), M8 (the launcher, also A12), and
+O4/O6 (schema hardening, which needs the mechanism that would apply it). M4, M5,
+M9 and M10 have no table row on purpose: M4 and M9 are shape decisions nobody has
+taken, M5 is decided and waiting on its implementation branch, and M10 is prose.
 
-The load-bearing order is **M1 (attended or boot) → M3 (host facts) → A6/A12
-(which implementation and which manager) → everything that renders or orders a
-unit**. Everything else in this register can be answered without those, which is
-why the first table is longer than it looks: the corpus is mostly blocked on
-two questions and one afternoon at the machine, not on design.
+The load-bearing order is **M3 (host facts) → A6/A12 (which implementation and
+which manager) → everything that renders or orders a unit**. M1 used to stand in
+front of that chain and does not any more: the owner's answer (manual LUKS unlock,
+no boot-time assembly, the btrfs filesystem as one UUID) leaves only whether the
+deploy enables the parked target. Everything else in this register can be answered
+without those, which is why the first table is longer than it looks: the corpus is
+mostly blocked on one host session and one decision about who owns the lifecycle.
