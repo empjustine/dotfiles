@@ -306,11 +306,19 @@ What each rung buys, against a TPM2 keyslot:
 | holds the box, boots their own media | can unseal when PCRs happen to match (with Secure Boot off, PCR 7 is a constant) | stopped — PCR 7 reflects the boot chain |
 | tampers with `/boot`, waits for a boot | still steals host secrets (SSH keys, tokens) at the next login | unlock refuses, loudly |
 
-So TPM2 keyslots are worth doing regardless of root encryption; Secure Boot
-(owner key via MOK, e.g. the `ujust` Secure Boot enrolment recipe on ublue
+So TPM2 keyslots are worth it *if* the unlock ever needs to be unattended; Secure
+Boot (owner key via MOK, e.g. the `ujust` Secure Boot enrolment recipe on ublue
 images — verify what this image actually ships) is worth attempting but not a
 blocker. Keep the recovery passphrase: firmware and db updates move PCR 7 and
-will lock the token out. Host-secret confidentiality stays "reinstall with LUKS
+will lock the token out.
+
+**But the tree does not take that path, and the reasons are in the pool README and
+in the register's M2**: the unlock stays by hand, because on an atomic host the OS's
+own updates move the measured boot state under the seal, so the failure would
+arrive exactly when the machine has to boot, with the escape hatch being the same
+passphrase one was trying to avoid typing. The rungs above therefore describe what
+a TPM2 keyslot *would* buy — they are not a recommendation to enrol one while the
+unlock is attended. Host-secret confidentiality stays "reinstall with LUKS
 someday", which the repository README already acknowledges.
 
 ## Open questions

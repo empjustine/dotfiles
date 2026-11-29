@@ -25,7 +25,7 @@ belongs (a DR for a decision, the owning note for a fact).
 
 ## Settled so far
 
-Four entries now carry an owner's answer rather than a proposal:
+Five entries now carry an owner's answer rather than a proposal:
 
 - **M1** — the pool is mounted continuously; maintenance is an explicit event that
   starts by stopping the writers. Recorded in
@@ -38,10 +38,11 @@ Four entries now carry an owner's answer rather than a proposal:
   the androidfied profile work rather than kept in a ledger. Recorded in the same
   README.
 
-Each stays in the list while what it leaves unowned is open, which is why three
-of them read `partial` rather than settled: M2 still has machinery for the path
-nobody is taking, and M5's rule still disagrees with the declaration format and
-with two notes that spell the range by hand.
+Each stays in the list while what it leaves unowned is open, which is why four of
+them read `partial` rather than settled: M2 still has machinery for the path
+nobody is taking, M5's rule still disagrees with the declaration format and with
+two notes that spell the range by hand, and A9 and A15 are waiting on that same
+rule being enforced somewhere.
 
 ## How to read an entry
 
@@ -64,10 +65,12 @@ uses, because this is the same kind of list for a narrower subject.
   `docs/research/quadronegro-*.md` notes, the satellite notes they cite,
   DR-054…DR-057, `tests/deploy-system/run.sh`, `tests/upkeep-poc/run.sh`.
 - Read for the M5 settlement and not part of the corpus: this host's
-  `/etc/subuid` (`deck:524288:65536`) and `/etc/login.defs` (`SUB_UID_MIN
-  524288`, `SUB_UID_MAX 600100000`), plus the reference the owner named,
-  `~/agentcontainer/androidfied-bazzite/android-user-create-example.sh` and
-  `~/agentcontainer/docs/d252-androidfied-bazzite.md`. Anything from there is
+  `/etc/subuid` (`deck:524288:65536`), `/etc/login.defs` (`SUB_UID_MIN
+  524288`, `SUB_UID_MAX 600100000`, `SUB_UID_COUNT 65536`), and `userdbctl`'s
+  container-user window (`524288`–`1879048191`) reported by the owner from the
+  booted host — the container is a sandbox and has no `userdbctl`. Plus the
+  reference the owner named, `~/agentcontainer/androidfied-bazzite/android-user-create-example.sh`
+  and `~/agentcontainer/docs/d252-androidfied-bazzite.md`. Anything from there is
   cited as a reference, not as this tree's contract.
 - Executed here: `node docs/spec-check.mjs` → exit 0; `bin/quadronegro-render.py
   plan` and `render`; `tests/deploy-system/run.sh` → 60 checks, exit 0;
@@ -93,7 +96,7 @@ stops one step before an observable end state.
 ### M1. The pool is mounted continuously; maintenance is the only thing that takes it down · settled
 
 **Where** `deploy-system.sh:209-211`, `bin/quadronegro-render.py:300-310`,
-`config/quadronegro/README.md:323-356`,
+`config/quadronegro/README.md:336-368`,
 `docs/research/quadronegro-availability-and-threats.md:324-325`.
 
 **What** The old entry asked whether the pool is up at boot or only in an
@@ -122,7 +125,7 @@ sees before that.
 
 **What the parked target does not do**, and the old entry implied it did:
 `quadronegro-parked.target` is a *maintenance* boundary, not a boot state.
-`bin/quadronegro-render.py:304-305` says so in the rendered unit's own comment —
+`bin/quadronegro-render.py:307` says so in the rendered unit's own comment —
 "Nothing is mounted at boot, so the pass is a no-op there and cannot block it" —
 so enabling it buys a named target for the documented window and nothing else.
 Prevention of a reboot from the pool state is the inhibitor's job alone, which is
@@ -136,16 +139,26 @@ attending), and A6 — the list of writers that must stop for maintenance is exa
 the allocator's list of jobs, which is the strongest argument yet that the
 allocator owns the lifecycle.
 
+**One residual, in code rather than prose**: `deploy-system.sh:205,210` still
+prints `systemctl enable quadronegro-parked.target   # boot into the parked state`
+under the comment "parked is the safe state and the one worth enabling". The README
+half of that pair is corrected; the script's half is left as found, because this
+register does not change code — but until that message changes, the install prints
+the reading this entry retires.
+
 **Start** `nothing`. The availability note's own open question ("does any
 workload need the pool mounted continuously, or can it be a maintenance
 window?", `:324-325`) is answered there.
 
 ### M2. There is no key material by design; the deferred TPM path leaves machinery unowned · partial
 
-**Where** `config/quadronegro/README.md:200-307` (the deferred procedure),
-`config/quadronegro/README.md:313-322` (the two-store claim it contradicts),
+**Where** `config/quadronegro/README.md:213-319` (the deferred procedure),
+`config/quadronegro/README.md:326-334` (the two-store claim it contradicts),
 `config/quadronegro/pool.json:18-30`, `bin/quadronegro-render.py:139-150,362-374`,
-`config/upkeep/quadronegro.json:40-42`, `docs/research/key-custody.md:54-91`.
+`config/upkeep/quadronegro.json:40-42`, `docs/research/key-custody.md:54-91`,
+and `docs/research/quadronegro-availability-and-threats.md:288-320` — the rungs
+that price a TPM2 keyslot, now qualified with the settled judgement instead of
+concluding "worth doing regardless".
 
 **What** The owner's requirement, stated here because no file states it: **a key
 must not be usable by an adversary who takes the system offline and copies the
@@ -218,7 +231,7 @@ because it did not.
 **Still open** (why this is `partial`, not `resolved`): what to delete. The
 machinery for the deferred path is still in the tree and now has no owner — the
 renderer's `credential` field (`bin/quadronegro-render.py:139-150,362-374`), the
-durable-copy bullets in `config/quadronegro/README.md:313-322`, and the manifest's
+durable-copy bullets in `config/quadronegro/README.md:326-334`, and the manifest's
 `${HOME}/.config/credstore.encrypted` read. Leaving them is a trap for the next
 reader; deleting them removes the only description of a shape that may be wanted
 later.
@@ -274,7 +287,7 @@ working precedent to compare against; the code waits on the choice.
 ### M5. The uid/subid ledger has two incompatible shapes · partial, decided
 
 **Where** `docs/research/workload-provisioning.md:54,133,156,342-343`,
-`bin/quadronegro-render.py:174-215`, `config/quadronegro/README.md:79-145`,
+`bin/quadronegro-render.py:174-215`, `config/quadronegro/README.md:79-153`,
 `~/agentcontainer/androidfied-bazzite/android-user-create-example.sh`,
 `~/agentcontainer/docs/d252-androidfied-bazzite.md:110`.
 
@@ -294,34 +307,44 @@ reference is the androidfied-bazzite profile work, whose script computes
 policy: "Fedora's `useradd` assigns each account a 65536-range subuid/subgid
 slice automatically, so podman rootless works in a fresh profile out of the box."
 
-That reference formula indexes from uid 1000, which lands *above* Fedora's
-`SUB_UID_MAX` for any payload uid past 10149 (its own example, uid 10301, comes
-out at 610074624). The tree therefore indexes from the payload block's own base
-instead, which is the same 65536 grid and stays inside the range:
+That reference formula is the one the tree adopts; an earlier draft of this entry
+rejected it on a wrong reading, and the correction is worth keeping because the two
+numbers are easy to confuse (owner, on `userdbctl`'s output: *"where does the much
+smaller 600100000 comes from?"*):
+
+- **systemd's container uid window is the validity bound**: `userdbctl` reports
+  `524288`–`1879048191`, i.e. `CONTAINER_UID_BASE_MIN 0x00080000`–
+  `CONTAINER_UID_BASE_MAX 0x6FFFFFFF`, and a container's 65536-aligned uid base has
+  to sit inside it. The formula reaches the ceiling at uid 29663
+  (`0x6FFF0000 + 65536 = 0x70000000` is past it); beyond that there is no container
+  uid to take.
+- **`SUB_UID_MAX 600100000` is not a limit at all**: it is shadow-utils' automatic
+  allocation ceiling in `/etc/login.defs`, in the same block as `UID_MIN 1000` /
+  `UID_MAX 60000`, and it bounds what `useradd` will *pick*, not what an
+  `/etc/subuid` line may say. Podman reads the file and never consults it.
+
+So the rule is:
 
 - name `u0_a<NNN>`, uid `10000 + NNN` (Android's `u0_a301` = 10301);
-- `start = 524288 + NNN * 65536`, `count` 65536, for **both** `/etc/subuid` and
-  `/etc/subgid` — so `u0_a200` takes `13631488` and `u0_a301` takes `20250624`.
+- `start = 524288 + (uid - 1000) * 65536`, `count` 65536, for **both**
+  `/etc/subuid` and `/etc/subgid` — so `u0_a200` takes `603455488` and `u0_a301`
+  takes `610074624`, the number the reference script itself computes.
 
 That makes the range a pure function of the uid: no ledger file, no `"auto"` to
-resolve, no collisions inside the declaration (the renderer already rejects a
-duplicate uid), and no drift when entries are added, removed or reordered. It is
-also a genuine slice of Fedora's range rather than a number above it: the cap is
-reached only at uid 19148 (NNN 9148), which is more payload users than a host
-will ever have.
-
-**One friction this leaves, stated so nobody discovers it by formula.** Fedora
-hands its own accounts the first free slice from `SUB_UID_MIN` in creation order —
-uid 1000 gets 524288, the next account 589824, regardless of its uid — so the
-payload grid and the login grid share the same numbers from opposite ends. With
-payload NNN around 200–300 the two cannot meet in practice (a host would need
-~300 login accounts), but nothing enforces that, and the renderer's overlap check
-only sees the declaration.
+resolve, no collisions inside the declaration (the renderer rejects a duplicate
+uid), and no drift when entries are added, removed or reordered. Indexing from uid
+1000 rather than from the payload block's base is also the better of the two:
+realistic payload uids land **above** `SUB_UID_MAX`, in a band `useradd` will never
+allocate from, so a payload slice cannot collide with a login account's slice no
+matter how many accounts the host grows. Block-indexed, `u0_a200` would have been
+`13631488` — inside the band `useradd` hands out, which is a collision nobody
+needs to manage.
 
 **And it falsified the example that was there.** The README's illustration used
 `"start": 524288`, which is uid 1000's own slice — the operator's — so the first
 payload user would have taken the login account's rootless range. Corrected to
-`13631488` in `config/quadronegro/README.md`, where the rule now lives.
+`603455488` in `config/quadronegro/README.md`, where the rule and both windows now
+live.
 
 **Still open** (why this is `partial`, not `resolved`): the renderer requires a
 literal `{start, count}` and has no derivation, so the declaration format and the
@@ -337,7 +360,7 @@ one "never reused" case the arithmetic cannot see).
 builds a worked example on that base: "gid 3003 in the namespace of the worked
 example (`u0_a200`, block `524288:65536`) is on disk `524288 + 3003 = 527291`"
 (`:400-403`). Under the derived rule the same id pair is at
-`13631488 + 3003 = 13634491`, so that arithmetic — the note's proof that a
+`603455488 + 3003 = 603458491`, so that arithmetic — the note's proof that a
 `views/` bind mount maps without `podman unshare` — is right in method and wrong
 in number. Left uncorrected like the rest of this register, but it is a real
 contradiction between the two notes and the README rule, not a gap.
@@ -435,7 +458,7 @@ This is the entry most likely to be answered wrongly by guessing, because "run
 
 **Where** `bin/quadronegro-render.py:113-121,323-352`,
 `config/quadronegro/quadronegro-park.service.example:88-98`,
-`config/quadronegro/README.md:177-199`.
+`config/quadronegro/README.md:190-211`.
 
 **What** The renderer's refusals (no `nofail`, no hyphen, no duplicate UUID) are
 the only guard, and they run at render time, not at boot. When a member is
@@ -564,7 +587,7 @@ rejections.
 
 ### A5. Two credential schemes, two owners, one lifecycle · open
 
-**Where** `config/quadronegro/README.md:313-322`,
+**Where** `config/quadronegro/README.md:326-334`,
 `config/upkeep/quadronegro.json:40-42`, `bin/quadronegro-render.py:362-374`,
 `docs/declarative-upkeep.md:687-690`.
 
@@ -647,7 +670,7 @@ isolation note's example corrected.
 ### A9. `"subid": "auto"` or a hand-written range · partial
 
 **Where** `docs/research/workload-provisioning.md:133,156,342-343`,
-`bin/quadronegro-render.py:196-215`, `config/quadronegro/README.md:103-145`.
+`bin/quadronegro-render.py:196-215`, `config/quadronegro/README.md:103-153`.
 
 **What** The provisioning note's declaration uses `"subid": "auto"` and delegates
 allocation to a ledger; the renderer requires `{"start": int, "count": int}` and
@@ -756,7 +779,7 @@ renderer's own tests cover a renamed mount point).
 
 ### A15. The `u0_` prefix and the uid range have no definition · partial
 
-**Where** `config/quadronegro/README.md:79-145` (`u0_a200` / uid 10200),
+**Where** `config/quadronegro/README.md:79-153` (`u0_a200` / uid 10200),
 `docs/research/workload-isolation-and-egress.md:96` (`u0_syncthing` / 10201),
 `docs/research/workload-provisioning.md:205` (`promnesia` / 10204),
 `bin/quadronegro-render.py:181-184` (uid range 1000-59999, `USER_RE`).
@@ -840,7 +863,7 @@ written for, and only the dropout case needs an answer.
 
 ### O3. The interim inhibitor is specified in detail before it is observed · open
 
-**Where** `config/quadronegro/README.md:323-356`,
+**Where** `config/quadronegro/README.md:336-368`,
 `bin/quadronegro-render.py:258-296` (the `quadronegro-inhibit` unit).
 
 **What** The README states the observable behaviour of `systemd-inhibit
@@ -962,7 +985,7 @@ here is the check". A harness that compares the two would be better than either.
 
 ### X2. The README describes drop-ins the renderer does not render · open
 
-**Where** `config/quadronegro/README.md:313-322`,
+**Where** `config/quadronegro/README.md:326-334`,
 `bin/quadronegro-render.py:362-374`, `config/quadronegro/pool.json:18-30`.
 
 **What** See M2/A5. Stated as a contradiction: the README says the

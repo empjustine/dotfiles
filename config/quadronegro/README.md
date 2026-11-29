@@ -87,7 +87,7 @@ host identity, its scratch home, its groups, and a subid range:
   "uid": 10200,
   "home": "/var/home/u0_a200",
   "groups": ["media-ro"],
-  "subid": {"start": 13631488, "count": 65536},
+  "subid": {"start": 603455488, "count": 65536},
   "linger": true
 }
 ~~~
@@ -110,33 +110,42 @@ a decision anybody has to remember:
 - **The name is `u0_a<NNN>` and the uid is `10000 + NNN`** — Android's
   `u0_a301` is uid 10301. The block starts at 10000 so payload ids never collide
   with the login users (1000–9999) and stay inside the renderer's 1000–59999.
-- **The subid/subgid range is `start = 524288 + NNN * 65536`, count 65536**, for
-  both `/etc/subuid` and `/etc/subgid` — a slice of Fedora's rootless container
-  range, indexed by the payload number. Derived from the name, it needs no ledger
-  file, cannot collide inside the declaration (the renderer rejects a duplicate
-  uid), and cannot drift when entries are added, removed or reordered.
+- **The subid/subgid range is `start = 524288 + (uid - 1000) * 65536`, count 65536**,
+  for both `/etc/subuid` and `/etc/subgid` — a slice of the container uid window,
+  indexed by the uid exactly as the androidfied script computes it. Derived, it
+  needs no ledger file, cannot collide inside the declaration (the renderer
+  rejects a duplicate uid), and cannot drift when entries are added, removed or
+  reordered.
 
 That arithmetic is why the example above changed. The range written here used to
 be `524288`, which is **uid 1000's own slice** — the operator's — so the first
 payload user would have taken the login account's rootless Podman range. For
-`u0_a200` the derived start is `524288 + 200 * 65536 = 13631488`.
+`u0_a200` the derived start is `524288 + 9200 * 65536 = 603455488`, and for
+androidfied's `u0_a301` it is `610074624`, the same number that script computes.
 
-**Why index from 10000 rather than from uid 1000**, as the androidfied script does
-(`(10301 - 1000) * 65536 + 524288`): the host's `/etc/login.defs` carries
-`SUB_UID_MIN 524288` and `SUB_UID_MAX 600100000`, and indexing from uid 1000 leaves
-that range at uid 10149 — so that script's own example (`u0_a301` → 610074624) is
-above the cap. Indexing from the payload block keeps every realistic payload
-inside it: the cap arrives at uid 19148 (NNN 9148), which is more payload users
-than a host will have. Nothing in the kernel cares either way, and Podman reads
-`/etc/subuid` directly — but a range `useradd`/`usermod` would refuse is a range
-that only the renderer can write, which is worth knowing before someone tries.
+#### Which window actually bounds it
 
-**The one overlap this cannot rule out.** Fedora hands its own accounts the first
-free slice of that same grid in creation order — uid 1000 takes 524288, the next
-account 589824, whatever their uids — so the two allocations approach the same
-numbers from opposite ends. With payload numbers around 200–300 they cannot meet
-in practice (it would take ~300 login accounts), but nothing enforces that, and
-`deploy-system.sh` does not check the host's `/etc/subuid` for a foreign range.
+Two different ranges look alike here, and only one of them is a limit:
+
+- **systemd's container uid window** — `userdbctl` prints it as
+  `524288`–`1879048191` (`0x00080000`–`0x6FFFFFFF`), the range in which a
+  container's 65536-aligned uid base may live. This is the validity bound. With
+  the formula above it is reached at uid 29663; past that the derived base would
+  be `0x70000000` and no longer a container uid.
+- **shadow-utils' automatic allocation ceiling** — `SUB_UID_MIN 524288`,
+  `SUB_UID_MAX 600100000`, `SUB_UID_COUNT 65536` in `/etc/login.defs`, in the same
+  block as `UID_MIN 1000` / `UID_MAX 60000`. It bounds what `useradd` will *pick*
+  for a new account, not what an `/etc/subuid` line may say — the same way
+  `UID_MAX 60000` does not make uid 70000 invalid. Podman reads the file directly
+  and never consults it.
+
+That distinction is why the formula indexes from uid 1000. Indexed this way,
+realistic payload uids land **above** 600100000 (`u0_a200` → 603455488), in a band
+`useradd` will never allocate from — so a payload slice and a login account's
+slice cannot collide however many accounts the host grows. The renderer writes
+`/etc/subuid` itself, so the ceiling costs nothing. Nothing else in the tree
+enforces either window; `deploy-system.sh` does not compare against the host's
+existing entries.
 
 Two things this convention does not decide on its own, and the deploy does not
 check: a range already present in the host's `/etc/subuid` for a *foreign* user,
@@ -165,14 +174,18 @@ The deploy **installs**: it does not choose the pool's state.
 
 ~~~sh
 systemctl start quadronegro-pool.target      # unlock (or adopt), mount, writers reach the pool
-systemctl enable quadronegro-parked.target   # boot into the parked state
+systemctl enable quadronegro-parked.target   # enter maintenance by name, not by memorised order
 ~~~
 
 Both are operator decisions and both are printed by the deploy rather than
 taken.
 
-`quadronegro-pool.target` is never enabled: the two targets conflict, and the
-safe state is the one worth enabling.
+`quadronegro-pool.target` is never enabled: the two targets conflict. The parked
+target is worth enabling as a **name for the maintenance window** — stop the
+writers, then activate this instead of typing the close pass from memory. It is
+not a boot state: nothing is mounted at boot, so the close pass is a no-op there
+(the rendered unit says so in its own comment), and what keeps a reboot from
+happening on top of a mounted pool is the shutdown inhibitor, not this target.
 
 ## Who opens the mapping
 
