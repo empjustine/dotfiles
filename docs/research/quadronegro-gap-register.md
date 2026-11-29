@@ -917,7 +917,7 @@ renderer's own tests cover a renamed mount point).
 (`u0_syncthing` / 10201),
 [workload-provisioning.md › Worked example: promnesia](workload-provisioning.md#worked-example-promnesia)
 (`promnesia` / 10204),
-`bin/quadronegro-render.py:181-184` (uid range 1000-59999, `USER_RE`).
+`bin/quadronegro-render.py:174-179` (uid range 1000-59999, `USER_RE`).
 
 **What** Three payload users, two conventions: `u0_a200` (with `u0_syncthing`
 beside it) and a bare `promnesia`. The `u0_` prefix is Android's `u0_a…`, which
