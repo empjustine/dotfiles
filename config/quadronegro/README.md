@@ -207,8 +207,10 @@ this section is only the procedure.
 systemd-creds has-tpm2 && echo 'TPM2 available'
 
 # 2. Enroll a token on each member. --tpm2-with-pin=yes keeps the unlock
-#    attended, which is what the rest of this directory assumes; without it the
-#    pool unlocks unattended for anyone holding the machine.
+#    attended, which is what the rest of this directory assumes (M2 in
+#    docs/research/quadronegro-gap-register.md leaves PIN-or-no-PIN open; with
+#    a PIN is the recommendation there). Without it the pool unlocks
+#    unattended for anyone holding the machine.
 for uuid in 3ddf2a7e-ca8a-42a7-be96-27cbdf1ca49b \
             1e062823-d885-40bc-a3c3-2f62f93a4f05 \
             09e568da-76c4-4dd9-8198-9be1c36aa223; do
@@ -226,6 +228,12 @@ keeps `none  noauto`, and `systemd-cryptsetup` tries the LUKS2 token before it
 prompts (`bin/quadronegro-render.py` says so in the crypttab comment). The unlock
 is still `systemctl start quadronegro-pool.target`, with a PIN entry instead of a
 passphrase.
+
+**The PIN is a recommendation, not a settled decision.** Without it, someone
+holding the whole machine boots it and the TPM unseals for them; with it, the
+unlock stays attended, which is the reading every timeout and comment here was
+written for. `docs/research/quadronegro-gap-register.md` M2 keeps the choice
+open.
 
 Keep the passphrase keyslot. It is the only way back in after a cleared TPM or a
 firmware update that moved PCR 7, and `systemd-cryptenroll` leaves it alone

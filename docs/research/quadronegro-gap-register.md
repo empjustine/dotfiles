@@ -41,6 +41,12 @@ uses, because this is the same kind of list for a narrower subject.
   `config/quadlet/*`, `docs/declarative-upkeep.md`, the three
   `docs/research/quadronegro-*.md` notes, the satellite notes they cite,
   DR-054…DR-057, `tests/deploy-system/run.sh`, `tests/upkeep-poc/run.sh`.
+- Read for the M5 settlement and not part of the corpus: this host's
+  `/etc/subuid` (`deck:524288:65536`) and `/etc/login.defs` (`SUB_UID_MIN
+  524288`, `SUB_UID_MAX 600100000`), plus the reference the owner named,
+  `~/agentcontainer/androidfied-bazzite/android-user-create-example.sh` and
+  `~/agentcontainer/docs/d252-androidfied-bazzite.md`. Anything from there is
+  cited as a reference, not as this tree's contract.
 - Executed here: `node docs/spec-check.mjs` → exit 0; `bin/quadronegro-render.py
   plan` and `render`; `tests/deploy-system/run.sh` → 60 checks, exit 0;
   `tests/upkeep-poc/run.sh` → 102 checks, exit 0; `shfmt -d` and `shellcheck`
@@ -103,7 +109,8 @@ unit changes, only whether the deploy enables the parked target.
 
 ### M2. Nothing creates the key material, and nothing requires it to be TPM-bound · partial
 
-**Where** `config/quadronegro/README.md:283-287,307-325`,
+**Where** `config/quadronegro/README.md:193-275` (the new procedure),
+`config/quadronegro/README.md:283-287` (the two-store claim it contradicts),
 `config/quadronegro/pool.json:18-30`, `bin/quadronegro-render.py:139-150,362-374`,
 `config/upkeep/quadronegro.json:40-42`, `docs/research/key-custody.md:54-91`.
 
@@ -264,6 +271,18 @@ rule disagree until one of them moves; and two cases no check covers — a range
 already in the host's `/etc/subuid` for a foreign user, and reuse of a uid
 whose payload was deleted (the derived range comes back with it, which is the
 one "never reused" case the arithmetic cannot see).
+
+**And the rule contradicts two documents that were not touched.**
+`docs/research/multi-uid-data-access.md:166` and
+`docs/research/workload-provisioning.md:189` both write
+`u0_a200:524288:65536` (the second as `promnesia:524288:65536`), and the former
+builds a worked example on that base: "gid 3003 in the namespace of the worked
+example (`u0_a200`, block `524288:65536`) is on disk `524288 + 3003 = 527291`"
+(`:400-403`). Under the derived rule the same id pair is at
+`603455488 + 3003 = 603458491`, so that arithmetic — the note's proof that a
+`views/` bind mount maps without `podman unshare` — is right in method and wrong
+in number. Left uncorrected like the rest of this register, but it is a real
+contradiction between the two notes and the README rule, not a gap.
 
 **Settled by** Whether the renderer accepts `"subid": "derived"` (or omits the
 field) and computes it, or the README's rule stays prose that a human applies —
@@ -487,7 +506,7 @@ rejections.
 
 ### A5. Two credential schemes, two owners, one lifecycle · open
 
-**Where** `config/quadronegro/README.md:175-190`,
+**Where** `config/quadronegro/README.md:282-287`,
 `config/upkeep/quadronegro.json:40-42`, `bin/quadronegro-render.py:362-374`,
 `docs/declarative-upkeep.md:687-690`.
 
@@ -1079,7 +1098,6 @@ first.
 | A13 | Say which role `declarative-poc.json` has, and whether the harness should use it |
 | O5 | Turn the renderer's refusals into a record, or fold them into DR-054 |
 | Y2 | Gate leg that validates fenced JSON in the docs against the allocator's schema |
-| M2 | Enrol a TPM2 keyslot (the procedure now exists in the pool README; only the PIN is a decision) |
 | M3 | One host session answering the ten questions (unblocks A2, A12, X4, A11) |
 | O3 | One live test of the shutdown inhibitor (confirms or narrows the README's claim) |
 
@@ -1102,9 +1120,9 @@ a record, and several of them are the same decision):
 **Needs code before it can be written**: O1 and O2 (recomputed timeouts — O1's
 verification step does not exist), M6 and M7 (assert kinds and the `.owner`
 marker, once the decision behind them lands), M8 (the launcher, also A12), and
-O4/O6 (schema hardening, which needs the mechanism that would apply it). M4, M5,
-M9 and M10 have no table row on purpose: M4 and M9 are shape decisions nobody has
-taken, M5 is decided and waiting on its implementation branch, and M10 is prose.
+O4/O6 (schema hardening, which needs the mechanism that would apply it). M4, M9
+and M10 have no table row on purpose: M4 and M9 are shape decisions nobody has
+taken, and M10 is prose.
 
 The load-bearing order is **M3 (host facts) → A6/A12 (which implementation and
 which manager) → everything that renders or orders a unit**. M1 used to stand in
