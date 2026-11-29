@@ -107,9 +107,11 @@ Two conventions, borrowed from the Android profile work in
 `docs/d252-androidfied-bazzite.md` for the reasoning), so that neither number is
 a decision anybody has to remember:
 
-- **The name is `u0_a<NNN>` and the uid is `10000 + NNN`** — Android's
-  `u0_a301` is uid 10301. The block starts at 10000 so payload ids never collide
-  with the login users (1000–9999) and stay inside the renderer's 1000–59999.
+- **The name is `u0_a<NNN>` and the uid is `10000 + NNN`**, with **200 ≤ NNN ≤
+  9999** — so payload uids run `10200`–`19999`. Android numbers app ids from
+  10000, so `u0_a1`…`u0_a199` exist there; here they are **reserved**, and nothing
+  may be created below `u0_a200`. The block starts at 10000 so payload ids never
+  collide with the login users (1000–9999).
 - **The subid/subgid range is `start = 524288 + (uid - 1000) * 65536`, count 65536**,
   for both `/etc/subuid` and `/etc/subgid` — a slice of the container uid window,
   indexed by the uid exactly as the androidfied script computes it. Derived, it
@@ -123,40 +125,38 @@ payload user would have taken the login account's rootless Podman range. For
 `u0_a200` the derived start is `524288 + 9200 * 65536 = 603455488`, and for
 androidfied's `u0_a301` it is `610074624`, the same number that script computes.
 
-#### Which window actually bounds it
+#### Neither window binds it; the name range does
 
-Two different ranges look alike here, and only one of them is a limit:
+Two ranges look like they bound the formula, and neither of them can:
 
 - **systemd's container uid window** — `userdbctl` prints it as
-  `524288`–`1879048191` (`0x00080000`–`0x6FFFFFFF`), the range in which a
-  container's 65536-aligned uid base may live. This is the validity bound, and it
-  is part of the rule: **payload uids stop at 29663**. Past that the derived base
-  would be `0x70000000` and no longer a container uid. The renderer does not know
-  this — it accepts any uid in 1000–59999 — so `u0_a20000` (uid 30000) renders a
-  base of `0x71500000` without complaint. That is the one unchecked case the rule
-  owns rather than inherits.
+  `524288`–`1879048191` (`0x00080000`–`0x6FFFFFFF`), the range a container's
+  65536-aligned uid base may live in. Every valid payload sits inside it with room
+  to spare: the lowest base is `0x23F80000` (`u0_a200`, uid 10200) and the highest
+  `0x4A3F0000` (`u0_a9999`, uid 19999). The window would only start to bind at uid
+  29663 — twice the largest uid the naming rule allows — so it is a fact about the
+  arithmetic, not a bound on it.
 - **shadow-utils' automatic allocation ceiling** — `SUB_UID_MIN 524288`,
   `SUB_UID_MAX 600100000`, `SUB_UID_COUNT 65536` in `/etc/login.defs`, in the same
   block as `UID_MIN 1000` / `UID_MAX 60000`. It bounds what `useradd` will *pick*
   for a new account, not what an `/etc/subuid` line may say — the same way
   `UID_MAX 60000` does not make uid 70000 invalid. Podman reads the file directly
-  and never consults it.
+  and never consults it. Every valid payload starts above it (`u0_a200` →
+  `603455488`), so `useradd` can never hand out a slice a payload already holds.
 
-That distinction is why the formula indexes from uid 1000. Indexed this way,
-payload uids from 10149 up land **above** 600100000 (`u0_a149` → 600113152), in a
-band `useradd` will never allocate from. The first 149 payload uids do not: `u0_a0`
-starts at 590348288 and `u0_a148` at 600047616, the last slice `useradd` can still
-pick. So a host that creates payloads below uid 10149 puts them on the same grid
-as `useradd`'s own accounts — only the host's account count keeps them apart, and
-it would take roughly 9000 login accounts to meet `u0_a0`. Nothing checks it: the
-renderer writes `/etc/subuid` from the declaration and never compares it with the
-host's existing lines, and `deploy-system.sh` does not either. Above uid 10148 the
-two allocations cannot meet, however many accounts the host grows.
+The name range is what keeps both true, and that is the part nothing checks. The
+renderer accepts any uid in 1000–59999 and never looks at `NNN`: a declaration for
+`u0_a0` (uid 10000) or `u0_a20000` (uid 30000) renders without complaint. The
+reserved band is the one that matters — `u0_a0` starts at `590348288` and
+`u0_a148` at `600047616`, the last slice `useradd` can still pick, so a payload
+created below `u0_a200` would share the grid with the host's own accounts and only
+the account count would keep them apart. Above `u0_a148` the two allocations cannot
+meet however many accounts the host grows.
 
-Two things this convention does not decide on its own, and the deploy does not
-check: a range already present in the host's `/etc/subuid` for a *foreign* user,
-and reuse of a uid whose payload was deleted (the derived range returns with it).
-The renderer's overlap check only sees the declaration.
+Two more things neither the convention nor the deploy checks: a range already
+present in the host's `/etc/subuid` for a *foreign* user, and reuse of a uid whose
+payload was deleted (the derived range returns with it). The renderer's overlap
+check only sees the declaration.
 
 ## The workflow
 

@@ -384,12 +384,12 @@ rejected it on a wrong reading, and the correction is worth keeping because the 
 numbers are easy to confuse (owner, on `userdbctl`'s output: *"where does the much
 smaller 600100000 comes from?"*):
 
-- **systemd's container uid window is the validity bound**: `userdbctl` reports
-  `524288`–`1879048191`, i.e. `CONTAINER_UID_BASE_MIN 0x00080000`–
-  `CONTAINER_UID_BASE_MAX 0x6FFFFFFF`, and a container's 65536-aligned uid base has
-  to sit inside it. The formula reaches the ceiling at uid 29663
-  (`0x6FFF0000 + 65536 = 0x70000000` is past it); beyond that there is no container
-  uid to take.
+- **systemd's container uid window**: `userdbctl` reports `524288`–`1879048191`,
+  i.e. `CONTAINER_UID_BASE_MIN 0x00080000`–`CONTAINER_UID_BASE_MAX 0x6FFFFFFF`,
+  and a container's 65536-aligned uid base has to sit inside it. It never binds
+  here: the naming rule's largest uid, 19999, derives `0x4A3F0000`, and the window
+  would only be reached at uid 29663 — twice that — so the window is a fact about
+  the arithmetic, not a bound on it.
 - **`SUB_UID_MAX 600100000` is not a limit at all**: it is shadow-utils' automatic
   allocation ceiling in `/etc/login.defs`, in the same block as `UID_MIN 1000` /
   `UID_MAX 60000`, and it bounds what `useradd` will *pick*, not what an
@@ -397,28 +397,34 @@ smaller 600100000 comes from?"*):
 
 So the rule is:
 
-- name `u0_a<NNN>`, uid `10000 + NNN` (Android's `u0_a301` = 10301);
+- name `u0_a<NNN>`, uid `10000 + NNN`, with **200 ≤ NNN ≤ 9999** — so payload uids
+  run `10200`–`19999`. Android numbers app ids from 10000, so `u0_a1`…`u0_a199`
+  exist there; here they are **reserved**, because the slices they would derive
+  land on `useradd`'s own grid (below).
 - `start = 524288 + (uid - 1000) * 65536`, `count` 65536, for **both**
   `/etc/subuid` and `/etc/subgid` — so `u0_a200` takes `603455488` and `u0_a301`
-  takes `610074624`, the number the reference script itself computes;
-- **uid ≤ 29663**, because that is where the derived base stops being a container
-  uid. The renderer's own ceiling is 59999, so the rule is stricter than the
-  renderer and nothing enforces the difference.
+  takes `610074624`, the number the reference script itself computes.
+- and nothing else: the two windows above are satisfied by construction for every
+  uid the name rule allows, so neither of them is the rule's bound and the rule
+  needs no third clause.
 
 That makes the range a pure function of the uid: no ledger file, no `"auto"` to
 resolve, no collisions inside the declaration (the renderer rejects a duplicate
 uid), and no drift when entries are added, removed or reordered. Indexing from uid
 1000 rather than from the payload block's base is also the better of the two:
-payload uids from 10149 up land **above** `SUB_UID_MAX`, in a band `useradd` will
-never allocate from, so those slices cannot collide with a login account's however
-many accounts the host grows. Block-indexed, every payload would have been inside
-that band — `u0_a200` at `13631488`, the 201st slot on the grid `useradd` draws
-from. The first 149 payload uids sit in it either way: `u0_a0` is `590348288` and
-`u0_a148` is `600047616`, the last slice `useradd` can still pick, so there the two
-allocations share the grid and only the host's account count keeps them apart
-(~9000 accounts to meet `u0_a0`). No check covers it — the renderer writes
-`/etc/subuid` from the declaration and `deploy-system.sh` never compares it with
-the host's existing lines.
+block-indexed, every payload would sit inside the band `useradd` draws from
+(`u0_a200` at `13631488`, the 201st slot on that grid), while indexed from 1000
+the **lowest valid** payload is `603455488` and already above `SUB_UID_MAX 600100000`
+— no valid payload can meet a login account's slice, however many accounts the host
+grows.
+
+The reserved names are what that argument needs to stay true: `u0_a0` is
+`590348288` and `u0_a148` is `600047616`, the last slice `useradd` can still pick,
+so a payload created below `u0_a200` would share the grid with the host's accounts
+and only the account count would keep them apart (~9000 accounts to meet `u0_a0`).
+Nothing refuses it: the renderer validates the uid's *magnitude* (1000–59999) and
+`USER_RE` as a plain login name, but never compares `NNN` with the uid, so
+`u0_a0` at uid 10000 — or `u0_a20000` at uid 30000 — renders without complaint.
 
 **And it falsified the example that was there.** The README's illustration used
 `"start": 524288`, which is uid 1000's own slice — the operator's — so the first
@@ -428,14 +434,15 @@ live.
 
 **Still open** (why this is `partial`, not `resolved`): the renderer requires a
 literal `{start, count}` and has no derivation, so the declaration format and the
-rule disagree until one of them moves; and three cases no check covers — a range
+rule disagree until one of them moves; and four cases no check covers — a range
 already in the host's `/etc/subuid` for a foreign user; reuse of a uid whose payload
 was deleted (the derived range comes back with it, which is the one "never reused"
-case the arithmetic cannot see); and **the bound the rule itself imposes**: payload
-uids stop at 29663, because past that the derived base leaves systemd's container
-window (`0x71500000` for `u0_a20000`, uid 30000), while
-`bin/quadronegro-render.py:178` accepts any uid in 1000–59999. Nothing in the tree
-refuses the range the arithmetic rules out.
+case the arithmetic cannot see); the **reserved band**, since nothing compares
+`NNN` with the uid, so `u0_a0` at uid 10000 is accepted and its slice lands on
+`useradd`'s grid; and the name rule itself, since `u0_a20000` at uid 30000 is also
+accepted and derives `0x71500000`, outside the container window the rule assumed
+nobody could leave. Nothing in the tree refuses either range the name rule rules
+out.
 
 **And the rule contradicts two documents that were not touched.**
 [multi-uid-data-access.md › Idmapped views over subuid plumbing](multi-uid-data-access.md#idmapped-views-over-subuid-plumbing)
@@ -923,10 +930,12 @@ renderer's own tests cover a renamed mount point).
 beside it) and a bare `promnesia`. The `u0_` prefix is Android's `u0_a…`, which
 `docs/research/multi-uid-data-access.md` uses as its model, and nothing said so.
 
-**Settled (M5):** `u0_a<NNN>` for an Android-shaped payload uid, `10000 + NNN`, and
-the uid picks the subid range arithmetically. So the prefix is load-bearing (it is
-the uid block, not decoration) and the examples are now wrong in a specific way —
-`u0_syncthing` fits no block, and `promnesia` carries no block at all.
+**Settled (M5):** `u0_a<NNN>` for an Android-shaped payload uid, `10000 + NNN` with
+`200 ≤ NNN ≤ 9999` (uids `10200`–`19999`), and the uid picks the subid range
+arithmetically. So the prefix is load-bearing — it is the uid block, not
+decoration — the range belongs to the rule rather than to the renderer's
+1000–59999, and the examples are now wrong in a specific way: `u0_syncthing` fits
+no block, and `promnesia` carries no block at all.
 
 **Still open:** whether a payload that is *not* app-shaped gets a second family
 (`u0_s…` for services?) or all payloads take `u0_a<NNN>` regardless, and whether
