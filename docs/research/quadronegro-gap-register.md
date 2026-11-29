@@ -388,8 +388,8 @@ smaller 600100000 comes from?"*):
   i.e. `CONTAINER_UID_BASE_MIN 0x00080000`–`CONTAINER_UID_BASE_MAX 0x6FFFFFFF`,
   and a container's 65536-aligned uid base has to sit inside it. It never binds
   here: the naming rule's largest uid, 19999, derives `0x4A3F0000`, and the window
-  would only be reached at uid 29663 — twice that — so the window is a fact about
-  the arithmetic, not a bound on it.
+  would only be reached at uid 29663 — half again as far out as the naming rule's
+  largest uid — so the window is a fact about the arithmetic, not a bound on it.
 - **`SUB_UID_MAX 600100000` is not a limit at all**: it is shadow-utils' automatic
   allocation ceiling in `/etc/login.defs`, in the same block as `UID_MIN 1000` /
   `UID_MAX 60000`, and it bounds what `useradd` will *pick*, not what an
@@ -419,12 +419,15 @@ the **lowest valid** payload is `603455488` and already above `SUB_UID_MAX 60010
 grows.
 
 The reserved names are what that argument needs to stay true: `u0_a0` is
-`590348288` and `u0_a148` is `600047616`, the last slice `useradd` can still pick,
-so a payload created below `u0_a200` would share the grid with the host's accounts
-and only the account count would keep them apart (~9000 accounts to meet `u0_a0`).
-Nothing refuses it: the renderer validates the uid's *magnitude* (1000–59999) and
-`USER_RE` as a plain login name, but never compares `NNN` with the uid, so
-`u0_a0` at uid 10000 — or `u0_a20000` at uid 30000 — renders without complaint.
+`590348288` and `u0_a148` is `600047616`, the last slice `useradd` can still pick.
+Those 149 names (uids 10000–10148) are exactly the band the rule reserves: created
+anyway, they would share the grid with the host's accounts and only the account
+count would keep them apart (~9000 accounts to meet `u0_a0`). From `u0_a149` up the
+slices start at `600113152`, past `SUB_UID_MAX`, and the two allocations cannot meet
+however many accounts the host grows. Nothing refuses the reserved band: the
+renderer validates the uid's *magnitude* (1000–59999) and `USER_RE` as a plain
+login name, but never compares `NNN` with the uid, so `u0_a0` at uid 10000 — or
+`u0_a20000` at uid 30000 — renders without complaint.
 
 **And it falsified the example that was there.** The README's illustration used
 `"start": 524288`, which is uid 1000's own slice — the operator's — so the first
@@ -459,9 +462,10 @@ in number. Left uncorrected like the rest of this register, but it is a real
 contradiction between the two notes and the README rule, not a gap.
 
 **Settled by** Whether the renderer accepts `"subid": "derived"` (or omits the
-field) and computes it, or the README's rule stays prose that a human applies —
-and whether `deploy-system.sh` grows a check against the host's existing
-`/etc/subuid`.
+field) and computes it, or the README's rule stays prose that a human applies;
+whether `deploy-system.sh` grows a check against the host's existing `/etc/subuid`;
+and whether the renderer starts comparing `NNN` with the uid — the only check that
+would refuse both renderings the entry's unchecked cases rest on.
 
 **Start** `now`; it is one branch in the renderer's member loop.
 

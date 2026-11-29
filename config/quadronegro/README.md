@@ -134,8 +134,8 @@ Two ranges look like they bound the formula, and neither of them can:
   65536-aligned uid base may live in. Every valid payload sits inside it with room
   to spare: the lowest base is `0x23F80000` (`u0_a200`, uid 10200) and the highest
   `0x4A3F0000` (`u0_a9999`, uid 19999). The window would only start to bind at uid
-  29663 — twice the largest uid the naming rule allows — so it is a fact about the
-  arithmetic, not a bound on it.
+  29663 — half again as far out as the naming rule's largest uid — so it is a fact
+  about the arithmetic, not a bound on it.
 - **shadow-utils' automatic allocation ceiling** — `SUB_UID_MIN 524288`,
   `SUB_UID_MAX 600100000`, `SUB_UID_COUNT 65536` in `/etc/login.defs`, in the same
   block as `UID_MIN 1000` / `UID_MAX 60000`. It bounds what `useradd` will *pick*
@@ -147,11 +147,12 @@ Two ranges look like they bound the formula, and neither of them can:
 The name range is what keeps both true, and that is the part nothing checks. The
 renderer accepts any uid in 1000–59999 and never looks at `NNN`: a declaration for
 `u0_a0` (uid 10000) or `u0_a20000` (uid 30000) renders without complaint. The
-reserved band is the one that matters — `u0_a0` starts at `590348288` and
-`u0_a148` at `600047616`, the last slice `useradd` can still pick, so a payload
-created below `u0_a200` would share the grid with the host's own accounts and only
-the account count would keep them apart. Above `u0_a148` the two allocations cannot
-meet however many accounts the host grows.
+reserved band is the one that matters — `u0_a0` starts at `590348288` and `u0_a148`
+at `600047616`, the last slice `useradd` can still pick. Those 149 names are exactly
+the band the rule reserves; created anyway they would share the grid with the
+host's own accounts, and only the account count would keep them apart. From
+`u0_a149` up (uid 10149, base `600113152`) the two allocations cannot meet however
+many accounts the host grows.
 
 Two more things neither the convention nor the deploy checks: a range already
 present in the host's `/etc/subuid` for a *foreign* user, and reuse of a uid whose
