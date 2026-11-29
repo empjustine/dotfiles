@@ -340,7 +340,10 @@ So the rule is:
 - name `u0_a<NNN>`, uid `10000 + NNN` (Android's `u0_a301` = 10301);
 - `start = 524288 + (uid - 1000) * 65536`, `count` 65536, for **both**
   `/etc/subuid` and `/etc/subgid` — so `u0_a200` takes `603455488` and `u0_a301`
-  takes `610074624`, the number the reference script itself computes.
+  takes `610074624`, the number the reference script itself computes;
+- **uid ≤ 29663**, because that is where the derived base stops being a container
+  uid. The renderer's own ceiling is 59999, so the rule is stricter than the
+  renderer and nothing enforces the difference.
 
 That makes the range a pure function of the uid: no ledger file, no `"auto"` to
 resolve, no collisions inside the declaration (the renderer rejects a duplicate
@@ -365,10 +368,14 @@ live.
 
 **Still open** (why this is `partial`, not `resolved`): the renderer requires a
 literal `{start, count}` and has no derivation, so the declaration format and the
-rule disagree until one of them moves; and two cases no check covers — a range
-already in the host's `/etc/subuid` for a foreign user, and reuse of a uid
-whose payload was deleted (the derived range comes back with it, which is the
-one "never reused" case the arithmetic cannot see).
+rule disagree until one of them moves; and three cases no check covers — a range
+already in the host's `/etc/subuid` for a foreign user; reuse of a uid whose payload
+was deleted (the derived range comes back with it, which is the one "never reused"
+case the arithmetic cannot see); and **the bound the rule itself imposes**: payload
+uids stop at 29663, because past that the derived base leaves systemd's container
+window (`0x71500000` for `u0_a20000`, uid 30000), while
+`bin/quadronegro-render.py:178` accepts any uid in 1000–59999. Nothing in the tree
+refuses the range the arithmetic rules out.
 
 **And the rule contradicts two documents that were not touched.**
 `docs/research/multi-uid-data-access.md:166` and

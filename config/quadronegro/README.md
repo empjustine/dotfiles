@@ -129,9 +129,12 @@ Two different ranges look alike here, and only one of them is a limit:
 
 - **systemd's container uid window** — `userdbctl` prints it as
   `524288`–`1879048191` (`0x00080000`–`0x6FFFFFFF`), the range in which a
-  container's 65536-aligned uid base may live. This is the validity bound. With
-  the formula above it is reached at uid 29663; past that the derived base would
-  be `0x70000000` and no longer a container uid.
+  container's 65536-aligned uid base may live. This is the validity bound, and it
+  is part of the rule: **payload uids stop at 29663**. Past that the derived base
+  would be `0x70000000` and no longer a container uid. The renderer does not know
+  this — it accepts any uid in 1000–59999 — so `u0_a20000` (uid 30000) renders a
+  base of `0x71500000` without complaint. That is the one unchecked case the rule
+  owns rather than inherits.
 - **shadow-utils' automatic allocation ceiling** — `SUB_UID_MIN 524288`,
   `SUB_UID_MAX 600100000`, `SUB_UID_COUNT 65536` in `/etc/login.defs`, in the same
   block as `UID_MIN 1000` / `UID_MAX 60000`. It bounds what `useradd` will *pick*
