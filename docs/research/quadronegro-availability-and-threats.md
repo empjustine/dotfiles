@@ -322,7 +322,12 @@ someday", which the repository README already acknowledges.
 - Are the LUKS keys random values from Infisical or human passphrases? The
   whole offline analysis changes with the answer.
 - Does any workload need the pool mounted continuously, or can it be a
-  maintenance window?
+  maintenance window? — **Answered: continuously.** Syncthing and transmission copy
+  while nobody is at the machine, so the mount is not a window. Maintenance is
+  therefore an explicit, ordered event: stop the writers first, then park. A
+  reboot is that same event, because nothing is mounted at boot. The retainable
+  cost is that a member dropping out later takes the whole pool down while nobody
+  is attending; see M10 in `quadronegro-gap-register.md`.
 - Replace or remove the two USB members from the pool, and on what schedule is
   a `btrfs send` backup to them acceptable?
 
