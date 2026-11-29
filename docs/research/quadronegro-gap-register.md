@@ -38,11 +38,14 @@ Five entries now carry an owner's answer rather than a proposal:
   the androidfied profile work rather than kept in a ledger. Recorded in the same
   README.
 
-Each stays in the list while what it leaves unowned is open, which is why four of
-them read `partial` rather than settled: M2 still has machinery for the path
-nobody is taking, M5's rule still disagrees with the declaration format and with
-two notes that spell the range by hand, and A9 and A15 are waiting on that same
-rule being enforced somewhere.
+Each stays in the list while what it leaves unowned is open, which is why five of
+them read `partial` rather than settled: M1 because five code and declarative
+statements still print the boot reading it retires — the deploy's header, the
+deploy's printed next steps, two example units and a renderer comment — M2 because
+machinery for the path nobody is taking is still there to delete, M5 because its
+rule disagrees with the declaration format and with two notes that spell the range
+by hand, and A9 and A15 because they wait on that same rule being enforced
+somewhere.
 
 ## How to read an entry
 
@@ -141,10 +144,13 @@ attending), and A6 — the list of writers that must stop for maintenance is exa
 the allocator's list of jobs, which is the strongest argument yet that the
 allocator owns the lifecycle.
 
-**Four residuals left as found, because they are code and declarative text rather
+**Five residuals left as found, because they are code and declarative text rather
 than prose** — each still states the boot reading this entry retires, and none is
 edited here:
 
+- `deploy-system.sh:40-43` — the header: "Enabling quadronegro-parked.target (so
+  boot lands parked) and starting quadronegro-pool.target (so boot mounts)". The
+  second clause is worse than the first: nothing mounts at boot.
 - `deploy-system.sh:205,210` prints `systemctl enable quadronegro-parked.target   # boot into the parked state`
   under the comment "parked is the safe state and the one worth enabling".
 - `config/quadronegro/quadronegro-pool.target.example:11` — "Boot belongs to
@@ -154,8 +160,8 @@ edited here:
 - `bin/quadronegro-render.py:252` — "nothing enables this target, so boot lands in
   the parked state".
 
-The README and the availability note are corrected; these four are what a reader
-of the rendered units still sees.
+The README and the availability note are corrected; these five are what a reader
+of the script and the rendered units still sees.
 
 **Start** `nothing`. The availability note's own open question — "does any
 workload need the pool mounted continuously, or can it be a maintenance
@@ -497,6 +503,17 @@ described at all, and that is the state an operator actually meets.
 target is entered unconditionally on a mount failure (`OnFailure=`) or only by
 an explicit command.
 
+**What M1 added to it**: with the pool mounted continuously, the failure that
+matters is no longer "a member is missing at start" — that is now the rare case,
+because starting is an attended act. The common one is **a member dropping out
+later**, while Syncthing and transmission are mid-copy and nobody is at the
+machine. Nothing in the tree describes that state either: the mount is already
+up, so no render-time refusal applies, the park oneshot only runs when asked, and
+`timeout_sec: 120` bounds the mount, not the hours after it. O2's timeouts cannot
+cover it for the same reason. So M10 and O2 are one question seen from two sides,
+and the answer needs a notification path (the allocator has one: `journal`
+capture) or at least a documented next step.
+
 **Start** `now` — writing the two procedures needs no decision beyond M1, which
 is now narrow: nothing about a failed mount depends on when the pool is up.
 
@@ -646,6 +663,17 @@ shutdown step chain, and as the testable schema", which is three roles and no
 owner: the pool does have a systemd mount unit now, so the first clause has
 expired, and the second duplicates the park unit. Deciding this decides M11 and
 half of A12.
+
+**What M1 added to it** (the maintenance answer, registered here because the
+consequence is A6's, not M1's): with the pool mounted continuously, "stop the
+writers, then park" is not a step anyone can improvise — and the list of writers
+that must stop is exactly the allocator's job list, in the allocator's order, with
+the allocator's `extdisk` constraint. Every `quadronegro.json` job takes
+`extdisk: 1`, and `jobs.json` caps `extdisk` at 2, so the pool's own jobs are
+serialised against each other but not against anything else. That makes the
+manifest the only place the writer list exists as data — which is the strongest
+argument yet that it owns the lifecycle rather than being a fixture for the
+systemd one.
 
 **Settled by** Which of the two is the pool's real lifecycle. If systemd, the
 manifest stays a harness fixture only and says so at the top; if the allocator,
