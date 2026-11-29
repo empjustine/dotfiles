@@ -41,9 +41,18 @@ uses, because this is the same kind of list for a narrower subject.
   `config/quadlet/*`, `docs/declarative-upkeep.md`, the three
   `docs/research/quadronegro-*.md` notes, the satellite notes they cite,
   DR-054…DR-057, `tests/deploy-system/run.sh`, `tests/upkeep-poc/run.sh`.
-- Executed here: `node docs/spec-check.mjs` → exit 0. Nothing else: this host has
-  no `python3`, `shfmt`, `shellcheck` or `zsh`, so the renderer, both manifests
-  and both harnesses were read, never run (see Y3).
+- Executed here: `node docs/spec-check.mjs` → exit 0; `bin/quadronegro-render.py
+  plan` and `render`; `tests/deploy-system/run.sh` → 60 checks, exit 0;
+  `tests/upkeep-poc/run.sh` → 102 checks, exit 0; `shfmt -d` and `shellcheck`
+  over the 25 tracked `*.sh`/`*.bash` files → no findings. `zsh -n` was not run
+  (no zsh, and it does not install from mise here — see Y5).
+- This host's toolchain comes from mise and uv, and none of it is selected by
+  default: `python3` is absent (`uv run python` is not what the scripts call),
+  `shellcheck`/`shfmt` are installed but have no version set, `cmp` from
+  diffutils is absent, and zsh is unavailable. The exact recipe that made the
+  runs above possible, and the reason each one failed without it, is Y3–Y5.
+  Anything in this register that reads "unverified" was verified after that
+  recipe was found; the two harnesses pass.
 - Out of scope by the owner's instruction: the satellite notes are cited only
   where they contradict the pool corpus; their own open questions are not
   registered. `~/unraid-at-home/` was not inspected.
@@ -830,8 +839,8 @@ See A13.
 
 ## Found while importing
 
-Not part of the pool corpus; recorded because the import is the moment they
-became visible and nothing else tracks them.
+Not part of the pool corpus. Y1–Y3 became visible at the import; Y4 and Y5 only
+when the toolchain was finally reachable and `lint.sh` was read against it.
 
 ### Y1. Three `§` characters in `docs/system.md` were replaced by backticks · open
 
@@ -871,25 +880,86 @@ would catch M6, X7 and any future drift of the same shape.
 **Start** `now` — and it is the highest-leverage item in this register, because it
 converts several manual findings into a check.
 
-### Y3. Both harnesses run entirely through `python3`, so a missing interpreter reads as 48 failures · open
+### Y3. Nothing states the toolchain, so a missing `python3` or `cmp` reads as a failing tree · open
 
-**Where** `tests/deploy-system/run.sh`, `tests/upkeep-poc/run.sh`, `lint.sh`.
+**Where** `tests/deploy-system/run.sh`, `tests/upkeep-poc/run.sh`, `deploy-system.sh:69-71`
+and `:150`, `lint.sh:19-20`.
 
-**What** On a host without `python3` (this one), `tests/deploy-system/run.sh`
-reports "48 check(s) failed" and `tests/upkeep-poc/run.sh` reports message-text
-mismatches such as `phase must be one of`, `credentials are local`, `unknown type`
-and `unknown expansion`. Every one of those is downstream of the same
-`python3: command not found` — the assertions compare stderr text from a command
-that never ran, so a missing tool and a real regression produce the same output.
-The harnesses therefore cannot state their own prerequisite, and a reader (or an
-agent) is one step from filing four false defects.
+**What** Both harnesses and all five python tools assume a bare `python3`, and
+`deploy-system.sh` additionally assumes `cmp` from diffutils — and no file in the
+tree says so. On this image, which has neither, the failure modes are worse than
+a missing tool:
 
-**Settled by** A `command -v python3` preflight in both scripts that exits with a
-distinct message and code, and — for the text assertions — comparing against
-output captured from a successful run rather than re-typing the expected string.
+- No `python3`: `tests/upkeep-poc/run.sh` reports message-text mismatches
+  (`phase must be one of`, `credentials are local`, `unknown type`, `unknown
+  expansion`) because the assertions compare stderr from a command that never
+  ran; `tests/deploy-system/run.sh` reports 48 failures. A missing interpreter
+  and a real regression are indistinguishable.
+- `python3` present, `cmp` absent: `install_file` (`deploy-system.sh:69-71`) runs
+  `cmp -s` in a condition, so exit 127 is read as "the file differs" — every
+  re-deploy reports all 15 artifacts installed, sets `changed=1`, reloads
+  systemd and rewrites the shared blocks. Four harness checks fail
+  (`nothing is reported installed`, `no daemon-reload when nothing changed`,
+  `crypttab drifted on a no-op run`, `the mount unit was not restored`) and the
+  rest pass, which reads exactly like a partially broken deploy.
 
-**Start** `now`. The corpus's own claims about the harnesses should be read as
-unverified until someone runs them on a host with `python3`.
+With the toolchain present both harnesses are green: 60 checks in
+`tests/deploy-system/run.sh`, 102 in `tests/upkeep-poc/run.sh`, exit 0 — so the
+coverage is real and this entry is only about the precondition. The recipe that
+got there, since mise is installed but selects none of it: `mise x
+shellcheck@0.11.0`/`shfmt@3.14.1` (or their install paths under
+`~/.local/share/mise/installs/`), and a `python3` from uv's interpreter under
+`~/.local/share/uv/python/`. `uv run python` is not enough, because the scripts
+call `python3` directly.
+
+**Settled by** A precondition block in both harnesses (`command -v python3 cmp`
+→ one line, a distinct exit code, no per-check noise) and either a fallback for
+`cmp` in `deploy-system.sh` or a stated dependency — the second matters beyond
+testing, because a host without diffutils would silently re-install and
+re-load every unit on every run, which is the opposite of the idempotence the
+script's comment claims.
+
+**Start** `now`. Both harnesses having been run, the corpus's claims about them
+are no longer unverified; the missing precondition is what stays open.
+
+### Y4. `lint.sh` calls `mise exec <tool> --` without a pinned version, and this image selects neither · open
+
+**Where** `lint.sh:19-20`.
+
+**What** Both tool legs are `mise exec shfmt -- shfmt ...` and `mise exec
+shellcheck -- shellcheck ...`. `mise exec` with no version resolves the
+*selected* version; shellcheck 0.11.0 and shfmt 3.14.1 are installed here but
+absent from `~/.config/mise/config.toml`, so both legs fail with `No version is
+set for shim: shfmt` and the gate exits non-zero before it has checked anything.
+Nothing in the repository declares the tools it needs (`mise exec
+shellcheck@0.11.0` works, bare `shellcheck` on PATH does not, and there is no
+`.mise.toml`), so the requirement lives only in `lint.sh`'s command lines and in
+prose in `docs/system.md` and `docs/execution-map.md`.
+
+**Settled by** A repository `.mise.toml` (or `mise.toml`) pinning
+`shfmt`, `shellcheck` and `node`, so `lint.sh`'s `mise exec` form resolves
+without per-host configuration — the same fix `docs/execution-map.md:20`
+already documents as "3.14.1 + shellcheck" without a mechanism.
+
+**Start** `now`.
+
+### Y5. `zsh -n` cannot run here and degrades to a line in `report.txt` · open
+
+**Where** `lint.sh:22-30`.
+
+**What** `lint.sh` guards the `zsh -n` leg with `command -v zsh` and, when it is
+missing, appends "zsh -n skipped (zsh not found)" to `report.txt` and continues —
+the right behaviour, and why the gate can pass while three `profile.d/*.zsh`
+files are unchecked. In this image zsh is absent and does not install from mise
+(`mise x zsh@latest` → "couldn't exec process"), so the leg is a permanent skip
+here rather than a transient one.
+
+**Settled by** Nothing in the corpus; it is an environment gap, recorded because
+the gate's green means "no zsh findings *where zsh exists*". Either the image
+carries zsh, or the skip is promoted to a warning line the gate surfaces.
+
+**Start** `now` (one-line change), or never, if the skip line is considered
+enough.
 
 ## What can start now
 
@@ -903,7 +973,8 @@ first.
 | Entry | Work |
 | --- | --- |
 | Y1 | Restore the three `§` characters, and decide whether the gate should check the convention |
-| Y3 | Interpreter preflight in both harnesses; stop re-typing expected stderr |
+| Y3 | State the toolchain: `command -v python3 cmp` preflight in both harnesses, and a `cmp` fallback or declared dependency in `deploy-system.sh` |
+| Y4 | A repository `mise.toml` pinning shfmt/shellcheck/node so `lint.sh`'s `mise exec` resolves on any host |
 | X1 | Stop claiming a shared declaration; add a comparison between the two member lists |
 | A1 | Amend DR-054 so the name reads `quadronegro` at the top, not only in the note |
 | A3 | Propagate `raid1` to the two notes that still say `RAID1c2` |
