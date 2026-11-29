@@ -28,31 +28,36 @@ that owns it. No code and no declarative manifest has been changed, and no gap i
 closed by assertion — an entry is removed when its settlement lives where it
 belongs (a DR for a decision, the owning note for a fact).
 
-## Framing: substrate, surface, and the layer nobody built
+## Framing: the legacy system, its replacement, and the layer nobody built
 
-Three layers get confused with each other in the corpus, and most of what looks
-like a contradiction is one entry answering a question about a different layer.
+Three things get confused with each other in the corpus, and most of what looks
+like a contradiction is one entry answering a question about a different one.
 They are worth stating once, because they decide what "fixed" can mean here:
 
-- **The substrate is real.** The pool is one Btrfs filesystem inside three LUKS
-  members, mounted continuously, with a documented park-and-stop maintenance
-  event. Everything the register says about members, keyslots, mount options,
-  the shutdown inhibitor, the allocator and the stop chain is about *this* — it is
-  live, and it is what the pool has today.
-- **The surface is object storage.** DR-057 makes gocryptfs-wire-compatible
-  durability the core and an S3 facade the consumer interface, with POSIX metadata
-  compatibility intentionally discouraged. The workload side went the same way:
-  the androidfied profile dropped its visible mountpoints, so **the pool publishes
-  no mountpoint**, and a workload that needs a path mounts it itself.
+- **The Btrfs pool is the legacy system, not the foundation.** One Btrfs
+  filesystem inside three LUKS members, mounted continuously, parked by an ordered
+  stop event: DR-057 replaces this with an object-storage core and drains the
+  current data into the new schema. Everything the register says about members,
+  keyslots, mount options, the shutdown inhibitor, the allocator and the stop chain
+  belongs to *this* — and its answers are "how to keep it healthy while it is
+  drained", not architecture the replacement inherits. A mount that fails at 3am
+  is still a real failure while the data is still there.
+- **The target is object storage with an S3 facade.** DR-057 makes
+  gocryptfs-wire-compatible durability the core and an S3 facade the consumer
+  interface, with POSIX metadata compatibility intentionally discouraged. The
+  workload side went the same way: the androidfied profile dropped its visible
+  mountpoints, so **the pool publishes no mountpoint**, and a workload that needs
+  a path mounts it itself.
 - **The POSIX payload layer is a layer nobody has built.** Payload identities,
   `u0_a<NNN>` names, uid→subid arithmetic, payload homes and pool layouts belong
   to a compatibility layer that is unbuilt, unproposed and unpromised. They are
   in *Deferred to a compatibility layer*, kept as reference. No live entry
   depends on them.
 
-So "fixed" means: the substrate's gaps get answered and implemented; the surface's
-contradictions get settled in the DR that owns the decision; the deferred layer's
-entries get re-derived when somebody proposes the layer, not before.
+So "fixed" means three different things: the legacy pool's gaps get answered well
+enough to run it and drain it; the target's contradictions get settled in the
+record that owns the decision; the deferred layer's entries get re-derived when
+somebody proposes the layer, not before.
 
 ## Settled so far
 
@@ -903,17 +908,17 @@ DR-054. The tree's own rule is that decisions live in `docs/decisions/` — so t
 enforcement is discoverable, the decision is not.
 
 The seven split by layer, which is why the entry survives the POSIX deferral. Four
-are the substrate's and are still live — the hyphen rule, `nofail`, the duplicate
-UUID and the fs-UUID-as-member check. Three (`184-190`, `196-215`, `215-220`) guard
-payload identities that only a compatibility layer would create, so they are
-deferred with M5 and A9.
+belong to the legacy pool and are still live — the hyphen rule, `nofail`, the
+duplicate UUID and the fs-UUID-as-member check. Three (`184-190`, `196-215`,
+`215-220`) guard payload identities that only a compatibility layer would create,
+so they are deferred with M5 and A9.
 
 **Settled by** Either one record ("the renderer's refusals are the pool's
 invariants") citing the code, or folding each into the DR it belongs to — plus
 saying, for the three payload refusals, that they are dead code until a layer
 exists.
 
-**Start** the four substrate refusals `now`; the other three wait with
+**Start** the four legacy-pool refusals `now`; the other three wait with
 *Deferred to a compatibility layer*.
 
 ### O6. The allocator schema is pinned while its own open list says parts are unsettled · open
