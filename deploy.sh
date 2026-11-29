@@ -9,6 +9,12 @@
 
 set -x
 
+# The tree this script lives in is DERIVED, not read from the environment: an
+# exported DOTFILES pointing elsewhere would deploy another checkout's files.
+# The rc snippets keep the DOTFILES spelling because a copy of src-dotfiles.sh
+# cannot locate the tree it came from (DR-015).
+repo=$(CDPATH='' cd "$(dirname "$0")" && pwd)
+
 if [ -d /data/data/com.termux/files/usr ]; then
 	# Termux: $PREFIX/etc/profile sources ~/.bashrc itself (interactive
 	# bash), and bash then also reads ~/.bash_profile. Keep both files:
@@ -21,14 +27,14 @@ else
 fi
 
 for target in "$HOME/.bash_profile" "$HOME/.bashrc"; do
-	cp "${DOTFILES:-$HOME/dotfiles}/src-dotfiles.sh" "$target"
+	cp "${repo}/src-dotfiles.sh" "$target"
 done
 
 # Deploy the zsh entrypoints only when zsh exists (a fresh Silverblue or a
 # cloud image may have none): no stray .zshrc/.zprofile on those hosts.
 if command -v zsh >/dev/null 2>&1; then
 	for target in "${ZDOTDIR:-$HOME}/.zprofile" "${ZDOTDIR:-$HOME}/.zshrc"; do
-		cp "${DOTFILES:-$HOME/dotfiles}/src-dotfiles.sh" "$target"
+		cp "${repo}/src-dotfiles.sh" "$target"
 	done
 fi
 
@@ -67,8 +73,8 @@ if [ "$TERMUX" -eq 1 ]; then
 	mkdir -p -- ~/.termux/boot ~/.termux/widget/dynamic_shortcuts ~/.shortcuts/tasks ~/bin
 	chmod 700 -R ~/.termux/boot ~/.termux/widget/dynamic_shortcuts ~/.shortcuts/tasks ~/bin
 
-	cp "${DOTFILES:-$HOME/dotfiles}/shortcuts/tasks/sshd.sh" ~/.shortcuts/tasks/sshd.sh
-	cp "${DOTFILES:-$HOME/dotfiles}/shortcuts/tasks/ip.sh" ~/.shortcuts/tasks/ip.sh
+	cp "${repo}/shortcuts/tasks/sshd.sh" ~/.shortcuts/tasks/sshd.sh
+	cp "${repo}/shortcuts/tasks/ip.sh" ~/.shortcuts/tasks/ip.sh
 	chmod 700 ~/.shortcuts/tasks/sshd.sh ~/.shortcuts/tasks/ip.sh
 fi
 
@@ -78,7 +84,7 @@ fi
 if [ "$TERMUX" -eq 0 ] && command -v tmux >/dev/null 2>&1 \
 	&& command -v systemctl >/dev/null 2>&1 \
 	&& systemctl --user is-active default.target >/dev/null 2>&1; then
-	units="${DOTFILES:-$HOME/dotfiles}/config/systemd/user"
+	units="${repo}/config/systemd/user"
 	config="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
 	mkdir -p -- "$config"
 	for unit in "$units"/*.service "$units"/*.timer; do

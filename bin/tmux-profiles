@@ -13,13 +13,17 @@
 
 set -u
 
+# The tmux config belongs to the tree this command ships in, so it is located
+# from $0 — not from an exported DOTFILES that could name another checkout.
+repo=$(CDPATH='' cd "$(dirname "$0")/.." && pwd)
+
 FG_SOCKET=fgtmux
 FG_SESSION=main
 FG_UNIT=tmux-fg.service
 BG_SOCKET=bgtmux
 BG_SESSION='jobs'
 BG_UNIT=tmux-bg.service
-TMUX_CONF="${DOTFILES:-$HOME/dotfiles}/config/tmux/tmux.conf"
+TMUX_CONF="${repo}/config/tmux/tmux.conf"
 LOG_DIR="${XDG_RUNTIME_DIR:+$XDG_RUNTIME_DIR/bgterm}"
 if [ -z "$LOG_DIR" ]; then
 	LOG_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/bgterm"

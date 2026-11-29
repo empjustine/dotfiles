@@ -76,3 +76,4 @@ its history is a file away.
 | [dr-057-storage-core-gocryptfs-copies-degraded-domains.md](dr-057-storage-core-gocryptfs-copies-degraded-domains.md) | DR-057 | draft | 2026-11-28 | Storage core: gocryptfs wire format, straight copies, degraded domains, S3 facade |
 | [dr-058-tool-discovery-in-the-entrypoint-on-demand-completions.md](dr-058-tool-discovery-in-the-entrypoint-on-demand-completions.md) | DR-058 | active | 2026-11-28 | Tool discovery moves into the entrypoint; completions generate on demand into a tmpfs |
 | [dr-059-one-file-per-decision-record.md](dr-059-one-file-per-decision-record.md) | DR-059 | active | 2026-11-28 | One file per decision record, plus an archive for the retired ones |
+| [dr-060-entry-points-locate-the-tree-from-their-own-path.md](dr-060-entry-points-locate-the-tree-from-their-own-path.md) | DR-060 | active | 2026-11-29 | Entry points locate the tree from their own path; `DOTFILES` stays for the copied snippets |
