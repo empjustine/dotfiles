@@ -52,9 +52,10 @@ src-dotfiles.sh ── DOTFILES_SOURCED re-entrancy guard (DR-027)
 | `config/systemd/user/tmux-upkeep.service`, `tmux-upkeep.timer` | daily `tmux-profiles upkeep`: stale job windows and old logs (DR-046) |
 | `config/tmux/tmux.conf` | server options for both profiles: `update-environment` list refreshed from the attaching client (DR-048) |
 | `config/upkeep/jobs.json` | the maintenance DAG: `argv` jobs, optional dependencies/resources, full SSH hosts, and top-level `defaults` for timeout/retries (DR-049, DR-051, DR-053) |
-| `config/upkeep/declarative-poc.json` | proof-of-concept replacements for the build, local containers and verb-only Oracle scripts: serial `steps`, typed `assert` and phases (draft) |
+| `config/upkeep/declarative-poc.json` | the test fixture for the allocator: `-poc` copies of the build, local containers and verb-only Oracle jobs, typed `assert` and phases (draft) |
 | `config/upkeep/quadronegro.json` | proof-of-concept quadronegro lifecycle: unlock members, mount once, stop writers, unmount, close members, with `credentials` and `assert` (draft; naming DR-054) |
-| `bin/upkeep-everything-2.py` | allocator: expands `${host}` fan-out, validates the graph, evaluates typed asserts, then schedules ready jobs by FIFO ticket and resource tokens across the four systemd/tmux backends; also validates `steps`, `credentials` and `phase` (DR-051, DR-052, DR-053) |
+| `bin/quadronegro-render.py` | renders the system-scope pool artifacts from `config/quadronegro/pool.json`: the mount unit with one `BindsTo=` per member's mapper device (so a hand-run `cryptsetup open` satisfies it), an unlock unit that skips when the mapper is already open, an interim logind shutdown inhibitor bound to the mount, both state targets, a `TimeoutStartSec` drop-in per cryptsetup unit and the close-pass script; `plan` (targets, `new`/`changed`/`unchanged`, no root) and `render --out DIR` (the tree `deploy-system.sh` installs, `--prefix DIR` to stage it). Rejects unknown fields, a hyphenated mount point, `nofail`, a duplicated UUID or the filesystem UUID as a member, and overlapping or too-small subid ranges (draft) |
+| `bin/upkeep-everything-2.py` | allocator: expands `${host}` fan-out, validates the graph, evaluates typed asserts, then schedules ready jobs by FIFO ticket and resource tokens across the four systemd/tmux backends; also validates `argv` as a list of argv lists, `allow_failure` step numbers, `credentials` and `phase` (DR-051, DR-052, DR-053) |
 | `bin/upkeep_cmd.py` | shared command builder and transient unit-name helper for both executors (DR-052) |
 | `bin/upkeep_asserts.py` | typed precondition checks for `assert`: path, mount point, command, block device, credential and environment (draft) |
 | `bin/upkeep_steps.py` | serial step runner: one process, `step N/M` logs, stop on first failure, optional `allow_failure`, one-SSH remote body, deferred `${CREDENTIALS_DIRECTORY}` (draft) |
@@ -63,9 +64,11 @@ src-dotfiles.sh ── DOTFILES_SOURCED re-entrancy guard (DR-027)
 | `bin/upkeep-run-one` | marker-based fallback runner: local or implicit-ssh `argv` or `--steps`, log, `.done` status and pane hold (DR-051, DR-052) |
 | `bin/upkeep-remote/*.sh` | composite Oracle steps piped to `sh -s` on the remote host; replaces `bin/oracle-step` (DR-051) |
 | `bin/upkeep-local/*.sh` | composite local steps extracted from shell command strings, e.g. the guarded podman build (DR-051); kept as rollback for `podman-build-poc` |
-| `config/quadronegro/crypttab.example`, `fstab.example` | uninstalled examples of systemd-owned unlock/mount: one cryptsetup member per LUKS UUID with the `none` token key field (or the credential drop-in), and one Btrfs mount with repeated `x-systemd.requires=` (draft; naming DR-054) |
+| `config/quadronegro/pool.json`, `config/quadronegro/README.md` | the pool declaration (mount point, filesystem UUID, LUKS members, payload users) and the instructions for deriving every value in it; `bin/quadronegro-render.py` validates it strictly and `deploy-system.sh` installs what it renders, so the crypttab/fstab examples below are no longer the source (draft) |
+| `config/quadronegro/crypttab.example`, `fstab.example` | reference copies, not installed: systemd-owned unlock/mount: one cryptsetup member per LUKS UUID with the `none` token key field (or the credential drop-in), and one Btrfs mount with repeated `x-systemd.requires=` (draft; naming DR-054) |
 | `config/quadronegro/quadronegro-pool.target.example`, `quadronegro-parked.target.example`, `quadronegro-park.service.example` | uninstalled examples of the two mutually exclusive pool states and the close oneshot the `IgnoreOnIsolate=true` cryptsetup units make mandatory (draft; naming DR-054) |
 | `config/quadlet/*.volume`, `*.container` | uninstalled Quadlet replacements for the syncthing/transmission scripts plus the hister-nogon run line: bind-backed volumes, `Type=bind`, health and stop policy, published port where the run line published one (draft) |
+| `tests/deploy-system/run.sh` | the system deploy on a staged prefix with fake `systemctl`/`podman`/`systemd-sysusers`/`systemd-tmpfiles`: the root guard, fresh install, unchanged re-run, drift correction, foreign-line survival in `/etc/crypttab`, the renderer's rejections and the payload-user path; wired into `lint.sh` |
 | `tests/upkeep-poc/run.sh` | host-neutral proof-of-concept harness with fake tools: steps, asserts, credentials, phases, shutdown ordering and backward compatibility |
 | `docs/declarative-upkeep.md` | the proof-of-concept schema, manifests, ergonomics and open decisions (draft) |
 | `docs/research/multi-uid-data-access.md` | per-uid read-only/read-write views of the shared mount: ACLs, root-owned idmapped views, bind mounts, rootless Podman, NFS/SFTP, and why `systemd-homed` is not the tool (draft; DR-055) |
@@ -75,9 +78,10 @@ src-dotfiles.sh ── DOTFILES_SOURCED re-entrancy guard (DR-027)
 | `docs/research/gpu-and-display-isolation.md` | GPU/driver boundary, render-node rules, compute-vs-display contention, graphical session shapes and the display-multiplexing question (draft) |
 | `shortcuts/tasks/sshd.sh` | Termux:Widget background task — restart sshd and toast its status (was embedded in `termux-shortcuts.html`); copied verbatim to `~/.shortcuts/tasks/sshd.sh` by `deploy.sh` (DR-036) |
 | `shortcuts/tasks/ip.sh` | Termux:Widget background task — **sole producer of `ip.json`** for Markor, plus a toast of the primary IPv4 (DR-009, DR-036, DR-038); copied to `~/.shortcuts/tasks/ip.sh` by `deploy.sh` |
-| `deploy.sh` | copies `src-dotfiles.sh` onto the rc targets (zsh targets only when zsh exists); sets `search.shells = "all"` via an allowlisted `atuin` (DR-016); Termux:Widget dir scaffolding + `shortcuts/tasks/*.sh` background tasks (DR-036) |
+| `deploy.sh` | the **user** half of the deploy, no sudo: copies `src-dotfiles.sh` onto the rc targets (zsh targets only when zsh exists); sets `search.shells = "all"` via an allowlisted `atuin` (DR-016); Termux:Widget dir scaffolding + `shortcuts/tasks/*.sh` background tasks (DR-036); the tmux units when the user bus is up |
+| `deploy-system.sh` | the **root** half: renders the pool from `config/quadronegro/pool.json` and re-installs every file the repository owns under `/etc` on every run (the mount unit, the two state targets, the close pass, the cryptsetup drop-ins and the rootful `globalping-probe` system Quadlet), merges the managed blocks into `/etc/crypttab`, `/etc/subuid` and `/etc/subgid`, seeds the probe token once, reloads and enables the probe. It installs; it does not choose the pool's state: enabling the parked target and starting the pool target are printed, not taken. Idempotent as re-install, not as leave-alone, because `/etc` is one copy per ostree deployment (DR-051) |
 | `lint.sh` | `shfmt` + `shellcheck` over `*.sh`/`*.bash`, `zsh -n` over `*.zsh`, then the docs gate and the upkeep POC harness; truncates `report.txt` per run, exits non-zero on findings |
-| `docs/spec-check.mjs` | the documentation gate: frontmatter graph, DR citations, links/anchors/§ cites, inventory vs tree (DR-042, [spec-standard.md](spec-standard.md)) |
+| `docs/spec-check.mjs` | the documentation gate: frontmatter graph, DR citations, links/anchors/` cites, inventory vs tree (DR-042, [spec-standard.md](spec-standard.md)) |
 | `embed.mjs` / `unembed.mjs` | embed files into a self-contained HTML page / extract them back |
 | `termux-file-editor`, `termux-url-opener` | Termux hook scripts |
 
@@ -138,7 +142,7 @@ Per-environment behavior:
   `.sh`, because a `.sh` snippet runs under `emulate -L ksh` in zsh and
   shell-generated code breaks there (DR-040). A naming convention that would
   hoist shell/interactivity gating into the entrypoint is *proposed*, not
-  applied (DR-039, [execution-map.md](execution-map.md) §8).
+  applied (DR-039, [execution-map.md](execution-map.md) `8).
 - **Isolation:** shell-exclusive files are filtered by the entrypoint *and*
   carry their own `$BASH_VERSION`/`$ZSH_VERSION` guard plus a stderr
   wrong-shell warning (DR-018).
@@ -172,7 +176,7 @@ Per-environment behavior:
   `compinit` autoload them on the first TAB — compinit scans `$fpath` at
   startup, so zsh writes only what is missing or older than its tool.
   `DOTFILES_COMPLETION_DIR` pins a persistent directory instead. See
-  [execution-map.md](execution-map.md) §5.1 (DR-021, DR-026, DR-034).
+  [execution-map.md](execution-map.md) `5.1 (DR-021, DR-026, DR-034).
 - **KUBECONFIG** (`60_kubeconfig.sh`): if `~/.kube/config.d` exists *and
   contains files*, `KUBECONFIG` is the list of its files joined with `:`;
   an empty or missing directory leaves an inherited KUBECONFIG untouched
@@ -203,7 +207,10 @@ Per-environment behavior:
 | `report.txt` | `lint.sh` | per-run shfmt/shellcheck/`zsh -n`/docs-gate log; truncated at each run |
 | `/tmp/tmux-$UID/{fgtmux,bgtmux}` | tmux servers owned by the two units (DR-046) | `tmux-profiles fg/bg`, maintenance launchers |
 | `~/.config/systemd/user/tmux-*.service`, `tmux-upkeep.timer` | `deploy.sh` copies from `config/systemd/user/` on systemd hosts (DR-046) | the user manager; `systemctl --user` |
-| `$XDG_RUNTIME_DIR/bgterm/run-*` | fallback-only allocator run: per-job logs and transient `.done` status files; falls back under `$XDG_STATE_HOME/bgterm` without a user runtime dir (DR-051, DR-052) | `upkeep-everything-2.py` deletes `.done` in a `finally` block; `tmux-profiles upkeep` prunes old logs and markers (DR-046, DR-051) |
+| `/etc/systemd/system/quadronegro-inhibit.service` | rendered from `config/quadronegro/pool.json` and installed by `deploy-system.sh`; pulled by `quadronegro-pool.target` (`Wants=`), bound to the mount (`BindsTo=`), no `[Install]`. Holds a `systemd-inhibit --what=shutdown:sleep --mode=block` so a graphical power-off is refused while the pool is mounted; interim, because under the target shape each writer takes its own lock in its own `ExecStart` |
+| `/etc/containers/systemd/globalping-probe.container` | `deploy-system.sh`, from `config/quadlet/globalping-probe.container`, re-installed on every run; a hand-made container of the same name stops the start, not the install | the system manager; the rootful probe is an enabled service, not a job (DR-051) |
+| `/etc/globalping-probe/token.env` | `deploy-system.sh`, seeded once from `config/globalping-probe/token.env.example` (root 0600, in a 0700 directory); never overwritten | `EnvironmentFile=-` of the probe unit; a pasted adoption token survives every deploy |
+| `$XDG_RUNTIME_DIR/bgterm/run-*` | fallback-only allocator run: per-job logs and transient `.done` status files; falls back under `$XDG_STATE_HOME/bgterm` without a user runtime dir (DR-051, DR-052) | `upkeep-everything-2.py` deletes `.done` in a `finally` block; `tmux-profiles upkeep` prunes dead panes, old logs and markers (DR-046, DR-051) |
 
 ## 7. Deployment & maintenance
 

@@ -1,0 +1,590 @@
+{
+  "resources": {
+    "disk": 2,
+    "net": 2,
+    "extdisk": 2
+  },
+  "defaults": {
+    "timeout": 3600,
+    "retries": 0
+  },
+  "jobs": [
+    {
+      "name": "rpm-download",
+      "resources": {
+        "net": 1
+      },
+      "argv": [
+        [
+          "rpm-ostree",
+          "update",
+          "--download-only"
+        ]
+      ],
+      "retries": 1
+    },
+    {
+      "name": "rpm-deploy",
+      "resources": {
+        "disk": 1
+      },
+      "after": [
+        "rpm-download"
+      ],
+      "argv": [
+        [
+          "rpm-ostree",
+          "update",
+          "--cache-only"
+        ]
+      ],
+      "timeout": 1800
+    },
+    {
+      "name": "rpm-cleanup",
+      "resources": {
+        "disk": 1
+      },
+      "after": [
+        "rpm-deploy"
+      ],
+      "argv": [
+        [
+          "rpm-ostree",
+          "cleanup",
+          "-b",
+          "-m"
+        ]
+      ],
+      "timeout": 600
+    },
+    {
+      "name": "brew-update",
+      "resources": {
+        "net": 1
+      },
+      "argv": [
+        [
+          "brew",
+          "update"
+        ]
+      ],
+      "timeout": 1800,
+      "retries": 1
+    },
+    {
+      "name": "brew-upgrade",
+      "resources": {
+        "disk": 1
+      },
+      "after": [
+        "brew-update"
+      ],
+      "argv": [
+        [
+          "brew",
+          "upgrade"
+        ]
+      ]
+    },
+    {
+      "name": "brew-autoremove",
+      "resources": {
+        "disk": 1
+      },
+      "after": [
+        "brew-upgrade"
+      ],
+      "argv": [
+        [
+          "brew",
+          "autoremove"
+        ]
+      ],
+      "timeout": 1800
+    },
+    {
+      "name": "brew-clean",
+      "resources": {
+        "disk": 1
+      },
+      "after": [
+        "brew-autoremove"
+      ],
+      "argv": [
+        [
+          "brew",
+          "cleanup",
+          "--prune=14"
+        ]
+      ],
+      "timeout": 1800
+    },
+    {
+      "name": "brew-leaves",
+      "resources": {
+        "disk": 1
+      },
+      "after": [
+        "brew-clean"
+      ],
+      "argv": [
+        [
+          "brew",
+          "leaves"
+        ]
+      ],
+      "timeout": 300
+    },
+    {
+      "name": "mise-cache",
+      "resources": {
+        "disk": 1
+      },
+      "after": [
+        "brew-clean"
+      ],
+      "argv": [
+        [
+          "mise",
+          "cache",
+          "clear"
+        ]
+      ],
+      "timeout": 300
+    },
+    {
+      "name": "podman-pull",
+      "resources": {
+        "disk": 1,
+        "net": 1
+      },
+      "argv": [
+        [
+          "podman",
+          "image",
+          "pull",
+          "--quiet",
+          "--platform",
+          "linux/amd64",
+          "registry.fedoraproject.org/fedora:45"
+        ]
+      ],
+      "retries": 1
+    },
+    {
+      "name": "podman-build",
+      "resources": {
+        "disk": 1,
+        "net": 1
+      },
+      "after": [
+        "podman-pull"
+      ],
+      "argv": [
+        [
+          "podman",
+          "rmi",
+          "--ignore",
+          "ghcr.io/empjustine/filesynchronization"
+        ],
+        [
+          "podman",
+          "manifest",
+          "create",
+          "--amend",
+          "ghcr.io/empjustine/filesynchronization"
+        ],
+        [
+          "podman",
+          "image",
+          "build",
+          "--platform",
+          "linux/amd64",
+          "--manifest",
+          "ghcr.io/empjustine/filesynchronization",
+          "https://github.com/empjustine/filesynchronization.git"
+        ]
+      ]
+    },
+    {
+      "name": "flatpak-system-update",
+      "resources": {
+        "disk": 1,
+        "net": 1
+      },
+      "argv": [
+        [
+          "flatpak",
+          "update",
+          "--system",
+          "--assumeyes",
+          "--noninteractive"
+        ]
+      ],
+      "retries": 1
+    },
+    {
+      "name": "flatpak-user-update",
+      "resources": {
+        "disk": 1,
+        "net": 1
+      },
+      "argv": [
+        [
+          "flatpak",
+          "update",
+          "--user",
+          "--assumeyes",
+          "--noninteractive"
+        ]
+      ],
+      "retries": 1
+    },
+    {
+      "name": "flatpak-system-clean",
+      "resources": {
+        "disk": 1
+      },
+      "after": [
+        "flatpak-system-update"
+      ],
+      "argv": [
+        [
+          "flatpak",
+          "uninstall",
+          "--system",
+          "--unused",
+          "--assumeyes",
+          "--noninteractive"
+        ]
+      ],
+      "timeout": 1800
+    },
+    {
+      "name": "flatpak-user-clean",
+      "resources": {
+        "disk": 1
+      },
+      "after": [
+        "flatpak-user-update"
+      ],
+      "argv": [
+        [
+          "flatpak",
+          "uninstall",
+          "--user",
+          "--unused",
+          "--assumeyes",
+          "--noninteractive"
+        ]
+      ],
+      "timeout": 1800
+    },
+    {
+      "name": "syncthing",
+      "resources": {
+        "extdisk": 1
+      },
+      "after": [
+        "podman-build",
+        "warp-off"
+      ],
+      "argv": [
+        [
+          "systemctl",
+          "--user",
+          "start",
+          "syncthing.service"
+        ]
+      ],
+      "timeout": 1800,
+      "assert": [
+        {
+          "path_is_mount_point": "/var/mnt/quadronegro"
+        },
+        {
+          "command_exists": "systemctl"
+        }
+      ]
+    },
+    {
+      "name": "ssh-upkeep",
+      "resources": {
+        "disk": 1,
+        "extdisk": 1
+      },
+      "argv": [
+        [
+          "${DOTFILES}/bin/-ssh-upkeep.sh"
+        ]
+      ],
+      "timeout": 600,
+      "assert": [
+        {
+          "path_is_mount_point": "/var/mnt/quadronegro"
+        }
+      ]
+    },
+    {
+      "name": "act-logs",
+      "resources": {
+        "extdisk": 1
+      },
+      "argv": [
+        [
+          "${DOTFILES}/bin/-upkeep-act-logs.sh"
+        ]
+      ],
+      "assert": [
+        {
+          "path_is_mount_point": "/var/mnt/quadronegro"
+        }
+      ]
+    },
+    {
+      "name": "termux-${host}-autoclean",
+      "after": [
+        "ssh-upkeep"
+      ],
+      "hosts": [
+        "_moto_x4._termux",
+        "_SM_A505GT._termux"
+      ],
+      "argv": [
+        [
+          "pkg",
+          "autoclean"
+        ]
+      ],
+      "retries": 1
+    },
+    {
+      "name": "termux-${host}-update",
+      "after": [
+        "ssh-upkeep",
+        "termux-${host}-autoclean"
+      ],
+      "hosts": [
+        "_moto_x4._termux",
+        "_SM_A505GT._termux"
+      ],
+      "argv": [
+        [
+          "pkg",
+          "update",
+          "-y"
+        ]
+      ],
+      "retries": 1
+    },
+    {
+      "name": "termux-${host}-upgrade",
+      "after": [
+        "ssh-upkeep",
+        "termux-${host}-update"
+      ],
+      "hosts": [
+        "_moto_x4._termux",
+        "_SM_A505GT._termux"
+      ],
+      "argv": [
+        [
+          "pkg",
+          "upgrade",
+          "--assume-yes"
+        ]
+      ]
+    },
+    {
+      "name": "oracle-${host}-services",
+      "after": [
+        "ssh-upkeep"
+      ],
+      "hosts": [
+        "instancepool-1-instance-1",
+        "instancepool-1-instance-2"
+      ],
+      "argv": [
+        [
+          "sudo",
+          "systemctl",
+          "disable",
+          "dnf-makecache.timer",
+          "irqbalance.service"
+        ],
+        [
+          "sudo",
+          "systemctl",
+          "mask",
+          "oracle-cloud-agent-updater.service",
+          "oracle-cloud-agent.service"
+        ],
+        [
+          "sudo",
+          "systemctl",
+          "stop",
+          "dnf-makecache.timer",
+          "irqbalance.service",
+          "oracle-cloud-agent-updater.service",
+          "oracle-cloud-agent.service"
+        ]
+      ]
+    },
+    {
+      "name": "oracle-${host}-swap",
+      "after": [
+        "ssh-upkeep",
+        "oracle-${host}-services"
+      ],
+      "hosts": [
+        "instancepool-1-instance-1",
+        "instancepool-1-instance-2"
+      ],
+      "script": "${DOTFILES}/bin/upkeep-remote/oracle-swap.sh"
+    },
+    {
+      "name": "oracle-${host}-dnf",
+      "after": [
+        "ssh-upkeep",
+        "oracle-${host}-swap"
+      ],
+      "hosts": [
+        "instancepool-1-instance-1",
+        "instancepool-1-instance-2"
+      ],
+      "argv": [
+        [
+          "sudo",
+          "dnf",
+          "update",
+          "-y"
+        ]
+      ],
+      "retries": 1
+    },
+    {
+      "name": "oracle-${host}-reapply",
+      "after": [
+        "ssh-upkeep",
+        "oracle-${host}-dnf"
+      ],
+      "hosts": [
+        "instancepool-1-instance-1",
+        "instancepool-1-instance-2"
+      ],
+      "argv": [
+        [
+          "sudo",
+          "systemctl",
+          "disable",
+          "dnf-makecache.timer",
+          "irqbalance.service"
+        ],
+        [
+          "sudo",
+          "systemctl",
+          "mask",
+          "oracle-cloud-agent-updater.service",
+          "oracle-cloud-agent.service"
+        ],
+        [
+          "sudo",
+          "systemctl",
+          "stop",
+          "dnf-makecache.timer",
+          "irqbalance.service",
+          "oracle-cloud-agent-updater.service",
+          "oracle-cloud-agent.service"
+        ]
+      ]
+    },
+    {
+      "name": "oracle-${host}-network",
+      "after": [
+        "ssh-upkeep",
+        "oracle-${host}-reapply"
+      ],
+      "hosts": [
+        "instancepool-1-instance-1",
+        "instancepool-1-instance-2"
+      ],
+      "script": "${DOTFILES}/bin/upkeep-remote/oracle-network.sh"
+    },
+    {
+      "name": "oracle-${host}-containers",
+      "after": [
+        "ssh-upkeep",
+        "oracle-${host}-network"
+      ],
+      "hosts": [
+        "instancepool-1-instance-1",
+        "instancepool-1-instance-2"
+      ],
+      "argv": [
+        [
+          "sudo",
+          "loginctl",
+          "enable-linger",
+          "opc"
+        ],
+        [
+          "podman",
+          "start",
+          "llm-reverse-proxy"
+        ]
+      ]
+    },
+    {
+      "name": "warp-off",
+      "after": [
+        "rpm-cleanup",
+        "brew-leaves",
+        "mise-cache",
+        "flatpak-system-clean",
+        "flatpak-user-clean",
+        "podman-build",
+        "ssh-upkeep",
+        "act-logs",
+        "termux-_moto_x4._termux-upgrade",
+        "termux-_SM_A505GT._termux-upgrade",
+        "oracle-instancepool-1-instance-1-containers",
+        "oracle-instancepool-1-instance-2-containers"
+      ],
+      "argv": [
+        [
+          "warp-cli",
+          "disconnect"
+        ]
+      ],
+      "timeout": 600,
+      "retries": 1
+    },
+    {
+      "name": "transmission",
+      "resources": {
+        "extdisk": 2
+      },
+      "after": [
+        "warp-off"
+      ],
+      "argv": [
+        [
+          "systemctl",
+          "--user",
+          "start",
+          "transmission.service"
+        ]
+      ],
+      "timeout": 1800,
+      "assert": [
+        {
+          "path_is_mount_point": "/var/mnt/quadronegro"
+        },
+        {
+          "command_exists": "systemctl"
+        }
+      ]
+    }
+  ]
+}

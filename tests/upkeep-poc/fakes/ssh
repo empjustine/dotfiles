@@ -1,0 +1,19 @@
+#!/bin/sh
+# Test double: parse the upkeep_steps command line, then run the remote
+# command locally through sh. Counts connections so the one-SSH invariant
+# can be checked.
+set -eu
+while [ "$#" -gt 0 ]; do
+	case "$1" in
+	-o) shift 2 ;;
+	--) shift; break ;;
+	-*) shift ;;
+	*) break ;;
+	esac
+done
+host=${1:?missing host}
+shift
+if [ -n "${POC_SSH_LOG:-}" ]; then
+	printf '%s\n' "$host" >>"$POC_SSH_LOG"
+fi
+exec sh -c "$*"

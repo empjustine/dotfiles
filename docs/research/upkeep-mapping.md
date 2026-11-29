@@ -33,7 +33,8 @@ non-idempotent verbs.
 | `upkeep-remote/oracle-network.sh` | `printf | sudo tee` pipeline | tmpfiles `C` can seed a missing file; steps cannot pipe | script stays |
 | `upkeep-remote/oracle-swap.sh` | genuine swap-size comparison | exec condition or script | script stays for now |
 | `-upkeep-act-logs.sh` | move + zstd pipeline, computed `xdg-user-dir` | tmpfiles can create/clean dirs; moves stay | script stays |
-| `-ssh-upkeep.sh` | jq, heredoc templates, generated files | none | script stays |
+| `-ssh-upkeep.sh` | jq, heredoc templates, generated files; truncation before success | none | script stays; atomic render + mount guard |
+| `bin/-archive/*` | archived examples, not jobs | none | archived; see [declarative upkeep](../declarative-upkeep.md) |
 
 With local-only steps, the immediate removals are `podman-build`,
 `syncthing` and `transmission` (three of nine). `oracle-services` and
@@ -41,6 +42,22 @@ With local-only steps, the immediate removals are `podman-build`,
 current one-SSH-per-job property. The remaining four are composites with real
 shell logic: a pipeline, a state comparison, a move/compress job, and a
 generator. No declarative file format should absorb those.
+
+### Parked material, not jobs
+
+Five files in `bin/` were never upkeep jobs, and two of them cannot be jobs at
+all. They are archived in `bin/-archive/` with a README rather than deleted,
+because the research cites them:
+
+| file | why it is archived, not DAG work |
+| --- | --- |
+| `-upkeep-ipv6.sh` | dynamic DNS for a 6to4 tunnel; bash-only under a `#!/bin/sh` shebang, so `sh -c <body>` rejects it at line 15, and it needs a key the systemd backend does not pass |
+| `-upkeep-workspace.sh` | superseded by `~/agentcontainer/datalakehouse/`; also carries a real `find -o` precedence bug |
+| `-bc-yt-dlp.sh` | interactive clipboard helper |
+| `-nat-pmp.py`, `-nat-pmp2.py` | protocol probes that document RouterOS behaviour; the egress research cites them |
+
+`-ts6.sh` is kept differently: it is a real workload, so it became
+`config/quadlet/ts6.container`, deliberately disabled.
 
 ## Proposed step schema
 
@@ -94,7 +111,7 @@ use a small shape like:
 
     {
       "name": "syncthing",
-      "device": "/run/media/deck/a95e1c63-2126-4d6c-b682-7dfbc2d1b631/var/lib/syncthing",
+      "device": "/var/mnt/quadronegro/var/lib/syncthing",
       "type": "bind",
       "mount_options": [],
       "reclaim": "retain",
@@ -245,9 +262,11 @@ The detailed evidence is in [files and volumes](files-and-volumes.md).
 
 These are candidates for a future record. No DR numbers are assigned here.
 
-- Steps: `argv: string[][]` versus a separate `steps` field; per-step
-  `allow_failure` or none; local-only first or remote support in the same
-  change.
+- ~~Steps: `argv: string[][]` versus a separate `steps` field~~ — settled in
+  [declarative upkeep](../declarative-upkeep.md): `argv` is always
+  `string[][]`, the `steps` field is gone, and `allow_failure` is a list of
+  1-based step numbers. Still open there: whether `allow_failure` survives
+  idempotent verbs, and remote support in the same change.
 - Volumes: let Quadlet own them, or add a manifest volume schema that renders
   both Quadlet and kube YAML; default `retain` always?
 - tmpfiles: only consume the distribution's implementation, or add a subset for

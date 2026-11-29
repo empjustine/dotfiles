@@ -22,8 +22,10 @@ and [the declarative proof of concept](../declarative-upkeep.md).
 
 ## Current state and target
 
-Today the mount is reachable only by uid 1000 (`deck`). Workloads run either
-as rootful Docker or as rootless Podman under that same uid. Rootful Docker is
+Today the mount is reachable only by uid 1000 - the host account `deck`, which is
+**not** the coding-agent container's user of the same name; that one is
+disposable and owns nothing here. Workloads run either as rootful Docker or as
+rootless Podman under that same host uid. Rootful Docker is
 root-equivalent by construction; rootless Podman under one uid separates the
 container from the host root but not the workload from the other workloads,
 because they share the uid and therefore share every DAC decision.
@@ -57,6 +59,28 @@ The reference shapes now use `/var/mnt/quadronegro`. `/var/mnt` is the persisten
 mount convention used by Fedora CoreOS and systemd tooling; `/srv` also works
 when it is on the writable `/var` volume. This is a path change only: the
 Btrfs filesystem and its contents are unchanged.
+
+Measured on the Bazzite host (`tlalocayotl`, 2026-11) rather than assumed:
+
+| mount | source | meaning |
+| --- | --- | --- |
+| `/` | `composefs` (`overlay`) | the image; swapped by an update |
+| `/var` | `nvme0n1p3[/var00]` | subvolume shared by every deployment |
+| `/var/home` | `nvme0n1p3[/home00]` | subvolume shared by every deployment; `/home` is a symlink to it |
+| `/etc` | `nvme0n1p3[/root00/ostree/deploy/default/deploy/<csum>.0/etc]` | **one `etc` per deployment** |
+
+So "writable and persistent" is true of `/etc` across updates and false across
+a rollback: rolling back boots another deployment and its own `etc`, so
+anything installed there after that deployment was created is not present.
+`/var` and `/var/home` are siblings of `root00` and are untouched by either.
+
+That makes `/etc` configuration that must be **re-materializable, not
+storage**. Quadlet units and drop-ins come from the repository through
+`deploy.sh`; the pool's mount and its `crypttab` members belong in units the
+repository owns too, because `/etc/fstab` is also the file `rpm-ostree`
+rewrites for its own boot entries. A post-update check that the mount unit and
+the three `/etc/crypttab` lines are still there is cheaper than discovering it
+when a workload starts against an unmounted pool.
 
 ## What "access" has to mean
 
@@ -333,10 +357,42 @@ Create the identity declaratively with `sysusers.d` (a file under
 `/etc/sysusers.d/` persists on an atomic host):
 
 ```
-u! u0_a200 10200 "workload u0_a200" /var/lib/workloads/u0_a200 /usr/sbin/nologin
+u! u0_a200 10200 "workload u0_a200" /var/home/u0_a200 /usr/sbin/nologin
 g media-ro -
 m u0_a200 media-ro
 ```
+
+The home goes on the `home00` subvolume, not under `/var/lib` and not on the
+pool. That is what a normal user looks like: `$HOME` is durable across updates
+and rollbacks, and everything that resolves it through `$HOME` — rootless
+Podman's `~/.local/share/containers`, the Quadlet search path
+`~/.config/containers/systemd`, `~/.config/systemd/user` — lands somewhere
+ostree does not manage.
+
+**Home is expensive, ephemeral scratch.** It is the small volume: `root00`,
+`var00` and `home00` are subvolumes of one NVMe, so they share one pool of free
+space rather than each getting a share. Treat `/var/home` as short-lived
+working space whose contents may be deleted at any time to reclaim the disk:
+the Podman store is a cache (an image that is gone comes back with
+`Pull=missing`, not from a backup), build caches and scratch checkouts are
+disposable, and a full `/var/home` is a normal failure that must be loud rather
+than a data-loss event. Anything that deserves a persistence guarantee is
+written under `~/quadronegro` and therefore on the pool; anything still only in
+the home has not been persisted yet. The pool must **not** hold the home itself: when the
+disk is parked the home would vanish and logind, `systemd --user`, Podman and
+ssh would fail together. The payload reaches pool data through a bind mount
+inside its own home instead:
+
+```sh
+# system side, once per workload: var-home-u0_a200-quadronegro.mount
+#   What=/var/mnt/quadronegro/workloads/u0_a200
+#   Where=/var/home/u0_a200/quadronegro
+# payload side: ~/quadronegro, which never names /var/mnt
+```
+
+That keeps the payload's own configuration free of the pool's chosen
+mountplace, so `/var/mnt` can be re-decided without touching a single workload
+file.
 
 A static uid does not get a subordinate range automatically. Add one for
 rootless Podman (the numbers are independent of the uid):

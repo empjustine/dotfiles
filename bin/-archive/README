@@ -1,0 +1,41 @@
+bin/-archive - retired upkeep material kept for reference, never shipped.
+
+The '-' prefix marks retired material in this repository (lint.sh excludes
+bin/-*, and nothing here is on PATH or run by a unit). These five files go one
+step further than the rest of bin/-*: they are not rollback copies of a job the
+declarative runner already covers, and they are not maintenance at all. They are
+archived, not staged: no run picks them up, nothing here waits for a deploy, and
+the declarative shapes are meant to model their behaviour later if it is ever
+needed.
+
+
+-upkeep-ipv6.sh      dynamic-DNS updater for a Hurricane Electric 6to4 tunnel:
+                     reads the WAN IPv4, rewrites the tunnel's local-address on
+                     a RouterOS box, keeps a state file. Unused in practice. It
+                     is bash ([[ ]], =~, pipefail) under a #!/bin/sh shebang, so
+                     it cannot become a 'script' job as-is: upkeep_cmd runs
+                     scripts as 'sh -c <body>', where dash rejects it at line 15.
+                     It also needs HE_UPDATE_KEY, which the systemd backend does
+                     not pass (see PASSTHROUGH in upkeep_systemd_exec.py). Revive
+                     as a POSIX rewrite plus a credential, or not at all.
+
+-upkeep-workspace.sh cleanup pass over the agent workspaces: delete cached
+                     model/session files, delete empty dirs, fold stray session
+                     logs into their folder, then open czkawka for the GUI review.
+                     Superseded by the datalakehouse scripts in
+                     ~/agentcontainer/datalakehouse/. It also carries a real
+                     find(1) precedence bug: the -o before -name auth.json is
+                     missing, so auth.json is ANDed with settings.json and never
+                     deleted. Do not revive this file verbatim.
+
+-bc-yt-dlp.sh        archive/youtube-dl helper for the browser clipboard; not
+                     upkeep and not headless.
+-nat-pmp.py          NAT-PMP / PCP probes used to document the router's
+-nat-pmp2.py         port-mapping behaviour (see
+                     docs/research/workload-isolation-and-egress.md). Live
+                     references, kept because the research cites the protocol
+                     behaviour, not because anything runs them.
+
+-ts6.sh is NOT here: it is a real workload, so it became
+config/quadlet/ts6.container (declared, disabled, Pull=never) and the script
+stays in bin/ as its rollback copy.

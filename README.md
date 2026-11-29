@@ -49,7 +49,10 @@ This file is an index, not a content home (DR-035).
 ## Use
 
 Install — this is what `deploy.sh` automates (it also scaffolds the Termux:Widget
-directories and copies the background tasks on Termux):
+directories and copies the background tasks on Termux). It is the **user** half
+and never calls sudo; the root half — the system Quadlet, the pool mount, the
+system users — is `sudo ./deploy-system.sh`, which re-installs every file it
+owns on every run:
 
 ```sh
 for target in ~/.bash_profile ~/.bashrc "${ZDOTDIR:-$HOME}/.zprofile" "${ZDOTDIR:-$HOME}/.zshrc"; do

@@ -1,0 +1,5 @@
+#!/bin/sh
+# Test double: always fail, after recording the call.
+set -eu
+printf '%s\n' "$*" >>"${POC_LOG:?POC_LOG unset}"
+exit 7

@@ -1,0 +1,66 @@
+{
+  "resources": {
+    "extdisk": 1
+  },
+  "defaults": {
+    "timeout": 30,
+    "retries": 0
+  },
+  "jobs": [
+    {
+      "name": "quiesce",
+      "phase": "shutdown",
+      "argv": [
+        [
+          "sync"
+        ],
+        [
+          "systemctl",
+          "--user",
+          "stop",
+          "syncthing.service"
+        ],
+        [
+          "sync"
+        ]
+      ]
+    },
+    {
+      "name": "unmount",
+      "phase": "shutdown",
+      "after": [
+        "quiesce"
+      ],
+      "assert": [
+        {
+          "path_is_mount_point": "/proc"
+        }
+      ],
+      "argv": [
+        [
+          "sync",
+          "-f",
+          "/proc"
+        ],
+        [
+          "umount",
+          "/proc"
+        ]
+      ]
+    },
+    {
+      "name": "lock",
+      "phase": "shutdown",
+      "after": [
+        "unmount"
+      ],
+      "argv": [
+        [
+          "cryptsetup",
+          "luksClose",
+          "luks-demo"
+        ]
+      ]
+    }
+  ]
+}

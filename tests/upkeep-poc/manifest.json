@@ -1,0 +1,124 @@
+{
+  "resources": {
+    "extdisk": 1
+  },
+  "defaults": {
+    "timeout": 30,
+    "retries": 0
+  },
+  "jobs": [
+    {
+      "name": "ok",
+      "phase": "maintenance",
+      "argv": [
+        [
+          "poc-step",
+          "ok"
+        ]
+      ]
+    },
+    {
+      "name": "steps",
+      "phase": "maintenance",
+      "after": [
+        "ok"
+      ],
+      "argv": [
+        [
+          "poc-step",
+          "one"
+        ],
+        [
+          "poc-step",
+          "two"
+        ]
+      ]
+    },
+    {
+      "name": "fail",
+      "phase": "maintenance",
+      "argv": [
+        [
+          "poc-step",
+          "one"
+        ],
+        [
+          "poc-fail",
+          "stop-here"
+        ],
+        [
+          "poc-step",
+          "never"
+        ]
+      ]
+    },
+    {
+      "name": "child",
+      "phase": "maintenance",
+      "after": [
+        "fail"
+      ],
+      "argv": [
+        [
+          "poc-step",
+          "child"
+        ]
+      ]
+    },
+    {
+      "name": "allow",
+      "phase": "maintenance",
+      "argv": [
+        [
+          "poc-fail",
+          "allowed"
+        ],
+        [
+          "poc-step",
+          "after-allowed"
+        ]
+      ],
+      "allow_failure": [
+        1
+      ]
+    },
+    {
+      "name": "assert-bad",
+      "phase": "maintenance",
+      "assert": [
+        {
+          "path_exists": "/nonexistent-poc"
+        }
+      ],
+      "argv": [
+        [
+          "poc-step",
+          "assert-never"
+        ]
+      ]
+    },
+    {
+      "name": "cred",
+      "phase": "maintenance",
+      "credentials": {
+        "demo": "/nonexistent-poc-cred"
+      },
+      "argv": [
+        [
+          "poc-step",
+          "cred-never"
+        ]
+      ]
+    },
+    {
+      "name": "phase-boot",
+      "phase": "boot",
+      "argv": [
+        [
+          "poc-step",
+          "boot"
+        ]
+      ]
+    }
+  ]
+}

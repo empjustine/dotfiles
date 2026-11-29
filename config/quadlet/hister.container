@@ -17,6 +17,11 @@
 [Unit]
 Description=hister-nogon (declarative POC)
 RequiresMountsFor=/var/mnt/quadronegro
+# RequiresMountsFor= only orders against a mount unit that exists (fstab or
+# quadronegro-pool.target), so the condition is the actual gate: an absent pool
+# skips the unit instead of writing into the root filesystem. The declarative job
+# repeats this as a path_is_mount_point assert, which is what the runner reports.
+ConditionPathIsMountPoint=/var/mnt/quadronegro
 After=network-online.target
 
 [Container]

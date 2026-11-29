@@ -1,0 +1,3 @@
+#!/bin/sh
+set -eu
+printf '%s\n' "findmnt $*" >>"${POC_LOG:?POC_LOG unset}"

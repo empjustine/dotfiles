@@ -1,0 +1,15 @@
+#!/bin/sh
+# fake mountpoint for tests/upkeep-poc: POC_MOUNTPOINTS is a space-separated
+# list of paths that count as mounted. Unset means nothing is mounted, so a test
+# has to opt in and a missing guard shows up as a failure, not as a pass.
+if [ "${1:-}" = "-q" ]; then
+	shift
+fi
+target=${1:-}
+for candidate in ${POC_MOUNTPOINTS:-}; do
+	if [ "$candidate" = "$target" ]; then
+		exit 0
+	fi
+done
+exit 1
+

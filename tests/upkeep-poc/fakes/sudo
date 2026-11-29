@@ -1,0 +1,4 @@
+#!/bin/sh
+# Test double: passwordless sudo that just runs the command.
+set -eu
+exec "$@"

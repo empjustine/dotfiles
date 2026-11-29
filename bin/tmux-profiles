@@ -4,7 +4,7 @@
 #
 # Gate: none — this is a command, not a sourced snippet; no shell-startup cost.
 # Touches: systemd user units where a user bus exists, tmux sockets otherwise;
-# on upkeep, old job windows on bgtmux and logs under $XDG_STATE_HOME/bgterm.
+# on upkeep, dead job panes on bgtmux and logs under $XDG_STATE_HOME/bgterm.
 #
 # One profile is one triple (socket, session, unit): load_profile resolves it
 # once into SOCKET/SESSION/UNIT/PROFILE, and every action reads those instead of
@@ -63,12 +63,26 @@ has_session() {
 	tmux -L "$SOCKET" has-session -t "$SESSION" 2>/dev/null
 }
 
+# A finished job's pane would otherwise close and take its output with it: the
+# window disappears the moment the command exits, so nothing is left to read
+# and nothing is left to prune. Dead panes are kept as corpses instead, which
+# is also what makes upkeep able to tell a finished job from a running one.
+hold_dead_panes() {
+	tmux -L "$BG_SOCKET" set-option -t "$BG_SESSION" remain-on-exit on 2>/dev/null || :
+}
+
 # Create the profile session if it is missing. bgtmux gets a keepalive window so
 # the server always has something to run between jobs (DR-047).
 ensure_session() {
-	has_session && return 0
+	if has_session; then
+		[ "$PROFILE" = bg ] && hold_dead_panes
+		return 0
+	fi
 	case $PROFILE in
-		bg) tmux -f "$TMUX_CONF" -L "$SOCKET" new-session -d -s "$SESSION" -n keepalive /usr/bin/sleep infinity ;;
+		bg)
+			tmux -f "$TMUX_CONF" -L "$SOCKET" new-session -d -s "$SESSION" -n keepalive /usr/bin/sleep infinity
+			hold_dead_panes
+			;;
 		*) tmux -f "$TMUX_CONF" -L "$SOCKET" new-session -d -s "$SESSION" ;;
 	esac
 }
@@ -106,11 +120,16 @@ status_one() {
 
 upkeep() {
 	tmux -L "$BG_SOCKET" has-session -t "$BG_SESSION" 2>/dev/null || return 0
+	hold_dead_panes
 	now=$(date +%s)
+	# Only corpses are pruned. Age alone is not stale: a window whose command is
+	# still running is work in progress, and killing it would kill a job that
+	# some run is still waiting on.
 	tmux -L "$BG_SOCKET" list-windows -t "$BG_SESSION" \
-		-F '#{window_id} #{window_name} #{window_created}' \
-		| while read -r id name created; do
+		-F '#{window_id} #{window_name} #{window_created} #{pane_dead}' \
+		| while read -r id name created dead; do
 			[ "$name" = keepalive ] && continue
+			[ "$dead" = 1 ] || continue
 			case $created in
 				'' | *[!0-9]*) continue ;;
 				*) : ;;

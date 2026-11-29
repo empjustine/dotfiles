@@ -46,3 +46,12 @@ references: [dr-016, dr-036, dr-047]
   attach commands are now `bin/fgtmux` and `bin/bgtmux`, which warn when
   lingering is off.
 
+- **2026-12.** The window prune was wrong twice. A finished job's pane closes
+  the moment its command exits (tmux's default `remain-on-exit off`), so the
+  only windows older than a day were the ones still *running*: the prune killed
+  live work, including long journal followers, and never pruned a corpse.
+  The maintenance session now sets `remain-on-exit on` (`hold_dead_panes` in
+  `bin/tmux-profiles`, applied on start and re-applied by `upkeep`), and upkeep
+  prunes only windows whose active pane reports `#{pane_dead}` as `1`. Liveness,
+  not age, decides what may be killed.
+

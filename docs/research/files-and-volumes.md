@@ -204,9 +204,14 @@ Yes. The supported form is a `.volume` unit with:
 
     [Volume]
     VolumeName=syncthing-volume
-    Device=/run/media/deck/a95e1c63-2126-4d6c-b682-7dfbc2d1b631/var/lib/syncthing
+    Device=/var/mnt/quadronegro/var/lib/syncthing
     Type=bind
     Copy=false
+
+The device is written against the stable mount place, not the udisks namespace.
+`/var/mnt/quadronegro` is the systemd mount unit the pool should have (see
+`config/quadronegro/fstab.example`); `/run/media/<user>/<uuid>` is the same bytes
+under udisks, and it only exists while that daemon has the disk mounted.
 
 This generates `podman volume create --ignore` with the device and
 `type=bind` options. At first use Podman bind-mounts the external
@@ -215,7 +220,7 @@ disk. The volume object, its metadata and its mountpoint directory remain in
 Podman's graphroot (`~/.local/share/containers/storage/volumes/…` for rootless,
 `/var/lib/containers/storage/volumes/…` for rootful), which is small. If even
 the mountpoint must be outside home, use a direct
-`Volume=/run/media/…:/var/lib/…` bind in `.container` instead of a named volume,
+`Volume=/var/mnt/…:/var/lib/…` bind in `.container` instead of a named volume,
 or relocate `graphroot` (not recommended, because images and metadata move too).
 
 This is not a bind "shenanigan"; it is the local driver's documented `type`,
@@ -308,7 +313,7 @@ The volume unit is a oneshot and is normally inactive after creating the
 volume. With a named `.volume`, the mount edge lives on the volume service and
 the container orders after the service; if you want the container itself to
 carry the mount dependency, add `RequiresMountsFor=<device>` to the
-container's `[Unit]` section, or use a direct `Volume=/run/media/…` bind, which
+container's `[Unit]` section, or use a direct `Volume=/var/mnt/…` bind, which
 adds it automatically. Podman unmounts the bind when the last container using
 it stops. The container's `ExecStop` runs first, and the mount is unmounted
 after that. Add `[Install] WantedBy=default.target` (user) or

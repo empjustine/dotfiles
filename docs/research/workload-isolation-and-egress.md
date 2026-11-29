@@ -474,8 +474,8 @@ Two router-side facts follow from the MikroTik and the dumb switch:
   set to the relevant interfaces (including any VLAN interface) gives clients
   an IGD to discover; the NAT-PMP half of each client's mapping attempt has
   nothing to answer it. So on this router the mapping path is UPnP-IGD or
-  static configuration — the NAT-PMP scripts in `bin/-nat-pmp.py` and
-  `bin/-nat-pmp2.py` document the protocol but will time out against RouterOS.
+  static configuration — the NAT-PMP scripts in `bin/-archive/-nat-pmp.py` and
+  `bin/-archive/-nat-pmp2.py` document the protocol but will time out against RouterOS.
 - **SSDP depends on the L2 plumbing.** A dumb switch forwards link-local
   multicast, so discovery works in one flat broadcast domain. It stops working
   as soon as the traffic is split by a VLAN — the router's VLAN interface has
@@ -492,7 +492,7 @@ The practical alternatives, best first:
    not expire, it does not collide when two workloads want the same external
    port, and it survives the container getting a new bridge address because the
    rule points at the host or the VM, not at the ephemeral container IP.
-2. **IPv6 instead of NAT.** `bin/-upkeep-ipv6.sh` already keeps the Hurrican
+2. **IPv6 instead of NAT.** `bin/-archive/-upkeep-ipv6.sh` already keeps the Hurrican
    Electric 6in4 tunnel endpoint current, which means the router holds a routed
    prefix. Give each VLAN a prefix from it and open firewall pinholes per
    workload: no NAT, no UPnP, no mapping collisions, and each workload gets a

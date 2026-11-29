@@ -1,0 +1,5 @@
+#!/bin/sh
+# Test double: record the systemd-run argv without touching a real manager.
+set -eu
+printf '%s\n' "systemd-run $*" >>"${POC_LOG:?POC_LOG unset}"
+exit 0

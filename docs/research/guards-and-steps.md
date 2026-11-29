@@ -133,7 +133,7 @@ upkeep keeps its own DAG.
 
 ### Steps
 
-- `steps` (or `argv: string[][]`) should mean: serial, stop on first failure,
+- `argv: string[][]` should mean: serial, stop on first failure,
   one job-level timeout, one retry policy, one token set held throughout, one
   executor (one systemd unit, one tmux pane, one SSH connection, or one console
   process).
@@ -175,6 +175,14 @@ fallbacks; the rest are genuine asserts or one genuine state comparison. A
 job-level guard language can only address the 6 job-level cases, and
 idempotent verbs address most of those. This is the quantitative reason a
 generic exec guard is not the next lever.
+
+The counts are the pre-edit audit. The guard pass recorded in
+[declarative upkeep](../declarative-upkeep.md) added one mount guard to each of
+`-start-syncthing.sh`, `-start-transmission.sh`, `-upkeep-act-logs.sh` (which
+also gained a source and a target directory check) and `-ssh-upkeep.sh`, so the
+internal total is now 13 or more. The classification does not change: they are
+the same kind of guard, and they are there because those four scripts also run by
+hand, outside the allocator, as rollback material.
 
 ## Open questions
 

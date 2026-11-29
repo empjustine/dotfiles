@@ -1,0 +1,3 @@
+#!/bin/sh
+set -eu
+printf '%s\n' "sync $*" | sed 's/ $//' >>"${POC_LOG:?POC_LOG unset}"

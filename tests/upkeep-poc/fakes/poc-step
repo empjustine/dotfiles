@@ -1,0 +1,7 @@
+#!/bin/sh
+# Test double: record the invoked argv; "fail" makes the step fail.
+set -eu
+if [ "${1:-}" = fail ]; then
+	exit 7
+fi
+printf '%s\n' "$*" >>"${POC_LOG:?POC_LOG unset}"

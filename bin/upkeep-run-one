@@ -1,0 +1,71 @@
+#!/usr/bin/env python3
+"""upkeep-run-one — marker-based executor for one structured upkeep job (DR-051, DR-052).
+
+Usage: upkeep-run-one [--host HOST] [--script PATH] [--steps JSON] STATE JOB [-- ARGV...]
+
+Options come before STATE/JOB; argparse removes the -- separator before ARGV.
+The command is built by upkeep_cmd, shared with the systemd executor. This
+backend writes a .done file and holds the pane; the systemd backend does not.
+"""
+
+import argparse
+import os
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from upkeep_cmd import build_command  # noqa: E402
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--host")
+    parser.add_argument("--script")
+    parser.add_argument("--steps")
+    parser.add_argument("state")
+    parser.add_argument("job")
+    parser.add_argument("argv", nargs=argparse.REMAINDER)
+    args = parser.parse_args()
+
+    if "/" in args.job or args.job in (".", ".."):
+        parser.error("invalid job name")
+    state = Path(args.state)
+    log_path = state / (args.job + ".log")
+    rc = 127
+
+    with log_path.open("wb") as log:
+        try:
+            if args.steps:
+                command = [str(Path(__file__).resolve().parent / "upkeep_steps.py")]
+                if args.host:
+                    command += ["--host", args.host]
+                command += ["--steps", args.steps]
+            else:
+                command = build_command(args.host, args.script, args.argv)
+            process = subprocess.Popen(
+                command, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
+            )
+            rc = process.wait()
+        except (OSError, ValueError) as error:
+            log.write(("upkeep-run-one: " + str(error) + "\n").encode())
+
+    # No os.sync(): the marker is read by the runner through the same
+    # filesystem, and a global sync costs milliseconds to a third of a
+    # second per job (DR-052). Durability across a power cut is not what
+    # this file is for.
+    (state / (args.job + ".done")).write_text(str(rc) + "\n")
+
+    try:
+        hold = int(os.environ.get("UPKEEP_HOLD", "30"))
+    except ValueError:
+        hold = 30
+    if hold > 0:
+        time.sleep(hold)
+    return rc
+
+
+if __name__ == "__main__":
+    sys.exit(main())

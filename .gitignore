@@ -4,3 +4,5 @@ bazzite-profile-2.html
 debian-profile.html
 termux-profile.html
 termux-shortcuts.html
+__pycache__/
+*.py[cod]
