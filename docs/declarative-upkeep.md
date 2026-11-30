@@ -4,7 +4,7 @@ type: architecture-design
 status: draft
 title: "Declarative upkeep proof of concept"
 parent: index
-references: [research-overview, research-guards, research-upkeep-mapping, research-quadronegro-audit, research-quadronegro-design, research-quadronegro-availability-threats, research-workload-isolation-egress, research-multi-uid-access, research-cross-host-systemd, research-termux-orchestration, decision-log, system, execution-map]
+references: [research-overview, research-guards, research-upkeep-mapping, research-cross-host-systemd, research-termux-orchestration, decision-log, system, execution-map]
 ---
 
 # Declarative upkeep proof of concept
@@ -141,14 +141,15 @@ privileged-local-access boundary does not change.
 
 ## The quadronegro manifest
 
-The component name is a decision, not a style: DR-054 reserves `unraid` for the
-`X-at-home` meme and names the pool `quadronegro` — one word, because systemd
-escapes `-` as `\x2d` in path-derived unit names. Everything below follows that
-spelling, including `/var/mnt/quadronegro`.
+The component name is a decision, not a style: the pool's naming record (in
+`~/agentcontainer`, d260) reserves `unraid` for the `X-at-home` meme and names
+the pool `quadronegro` — one word, because systemd escapes `-` as `\x2d` in
+path-derived unit names. Everything below follows that spelling, including
+`/var/mnt/quadronegro`.
 
 `config/upkeep/quadronegro.json` models the storage as **one Btrfs filesystem with
 three encrypted member devices**, not as four independent volumes. It follows
-the correction in [the audit](research/quadronegro-at-home-audit.md): unlock every
+the correction in the pool audit (in `~/agentcontainer`): unlock every
 member, mount the filesystem once, stop writers before touching the mount,
 unmount first, then close each mapping.
 
@@ -196,173 +197,18 @@ without a `/usr` change; only packages such as `cryptsetup`, `nfs-utils` or
 
 The per-workload access model that follows from this (per-uid read-only and
 read-write views, rootless Podman, NFS/SFTP and the `systemd-homed`
-question) is analysed in [multi-uid data access](research/multi-uid-data-access.md).
+question) is analysed in the multi-uid data-access note in `~/agentcontainer`.
 
 The manifest is an allocator-owned alternative, not a replacement for
 systemd's own lifecycle. For unattended boot, the system manager should own the
 unlock and mount.
 
-That half is **generated, not checked in**. `config/quadronegro/pool.json` is the
-declaration (mount point, filesystem UUID, LUKS members, payload users);
-`bin/quadronegro-render.py` validates it and renders the units; `deploy-system.sh`
-installs the rendered tree. The `.example` files below are reference copies kept
-for their reasoning — a hand-edited unit that disagrees with the disk is exactly
-the failure mode the renderer replaces. `config/quadronegro/README.md` holds the
-derivation recipes (how to read a member UUID, the filesystem UUID, the unit
-name) and the two-step apply:
-
-- `config/quadronegro/crypttab.example` — one `systemd-cryptsetup@` member per
-  LUKS UUID with key field `none`, i.e. a LUKS2 token (TPM2) does the unlock
-  and no key file sits on disk. The credential variant needs a
-  `LoadCredentialEncrypted=` + `ExecStart=` drop-in, because
-  `systemd-cryptsetup` does not decrypt `systemd-creds` ciphertext; the example
-  carries that drop-in and the reason it is not simply a key-file path;
-- `config/quadronegro/fstab.example` — one Btrfs mount with repeated
-  `x-systemd.requires=` for every member, so a missing member prevents the
-  mount instead of producing a degraded filesystem silently. The rendered unit
-  goes one step further and names each member's **mapper device**
-  (`BindsTo=dev-mapper-luks\x2d<uuid>.device`) rather than the
-  `systemd-cryptsetup@` unit, because the pool is normally unlocked by hand and a
-  device unit exists for any opener;
-- `config/quadronegro/quadronegro-pool.target.example`, `quadronegro-parked.target.example`
-  and `quadronegro-park.service.example` — the two mutually exclusive states and the
-  close pass: the pool target `Requires=` the members and the mount, so a
-  missing member makes the *mounted state* unreachable rather than degraded,
-  while the parked target owns boot. The oneshot exists because the generated
-  `systemd-cryptsetup@` units are `IgnoreOnIsolate=true`, so no amount of
-  target composition closes the mappings by itself.
-
-The rendered artifacts are installed; the `.example` copies are not. The manifest
-is still useful where a systemd mount unit does not exist, as the shutdown step
-chain, and as the testable schema: `quadronegro.json` exercises the same lifecycle
-through the allocator, and the two agree on the member list because both come
-from the same declaration.
-
-What a missing or hung member does to that shape — the default stop chain and
-its three holes, the strict/degraded policy options with their verdicts, and
-the physical-access ladder — is registered in
-[availability and threat scenarios](research/quadronegro-availability-and-threats.md);
-the per-workload uid, slice and network split is in
-[workload isolation and egress](research/workload-isolation-and-egress.md).
-
-## Quadlet replacements
-
-| file | replaces |
-| --- | --- |
-| `config/quadlet/syncthing-data.volume`, `syncthing.container` | `bin/-start-syncthing.sh` |
-| `config/quadlet/transmission-data.volume`, `transmission.container` | `bin/-start-transmission.sh` |
-| `config/quadlet/hister-data.volume`, `hister.container` | the `podman run … ghcr.io/asciimoo/nogon:latest` line (named volume becomes a bind-backed `.volume`) |
-| `config/quadlet/ts6-data.volume`, `ts6.container` | `bin/-ts6.sh`; **disabled on purpose** |
-| `config/quadlet/globalping-probe.container` | the `sudo podman container start globalping-probe` line in the warp scripts; **rootful, installed by `deploy-system.sh`** |
-
-The volumes use `Type=bind` and `Device=` (not `Options=bind`), so Podman
-validates the device and Quadlet can add `RequiresMountsFor=`. The containers
-keep the old image, `Network=host`, `RunInit`, health command, stop timeout
-and `:Z,U`/`:z,U` mount options. The reclaim policy is retain: no unit deletes
-the bind source, and a changed device or option needs an explicit
-remove/recreate, never startup reconciliation.
-
-`config/upkeep/declarative-poc.json` starts the Quadlet units in
-`syncthing-poc` and `transmission-poc`. The old scripts' "stop and remove,
-then recreate the volume" guards are gone: Quadlet's generated unit uses
-`podman run --replace --rm`, and `podman volume create --ignore` is idempotent.
-
-### The missing gate: `RequiresMountsFor=` is an edge, not a check
-
-`RequiresMountsFor=/var/mnt/quadronegro` only orders against a **mount unit
-that exists**. That is true once `config/quadronegro/fstab.example` (or the
-pool target) is installed, and false in every other case: an udisks mount is
-not a systemd unit, and a unit that names a nonexistent mount unit simply gets
-no edge. The edge alone was the missing gate.
-
-Every pool-backed unit now carries both the edge and a decision about absence:
-
-    [Unit]
-    RequiresMountsFor=/var/mnt/quadronegro
-    ConditionPathIsMountPoint=/var/mnt/quadronegro
-
-on the `.container` **and** on its `.volume`. Both are needed: a condition on the
-container does not stop the volume unit from being enqueued, and `Type=bind`
-with a missing device creates a plain volume — the bind is lost silently and the
-container then writes into the root filesystem.
-
-The two mechanisms fail differently, and the split is deliberate:
-
-| mechanism | on absence | used for |
-| --- | --- | --- |
-| `ConditionPathIsMountPoint=` | skip, status success, quiet | the Quadlet units, which are not a report |
-| `path_is_mount_point` assert | fail the job loudly, skip descendants, no retry | allocator jobs, which must be visible |
-
-The allocator has no condition form, and an unplugged disk must not look like a
-healthy run. That is why `/var/mnt/quadronegro` is an assert in
-`config/upkeep/jobs.json` on `syncthing`, `transmission`, `act-logs` and
-`ssh-upkeep`, and a condition in four unit files.
-
-The scripts repeat the check themselves (`mountpoint -q "$pool"`, before the
-first destructive step) because they are also rollback material that a person
-runs by hand. All four carry the mount place as a constant,
-`pool=/var/mnt/quadronegro`. A knob for a fact the operator owns is a way to run
-the wrong manifest against the wrong disk, so a host that mounts the pool
-elsewhere edits the line — and the assert, and the Quadlet condition — instead
-of setting a variable.
-
-### A disabled unit: ts6
-
-`config/quadlet/ts6.container` is the demonstration of "declared, generated,
-not started":
-
-- **no `[Install]` section** — nothing pulls it in at boot or login, though
-  `systemctl --user daemon-reload` still generates `teamspeak-server.service`;
-- **`Pull=never`** — a manual `systemctl --user start` cannot perform an
-  implicit pull, so the image has to arrive through an explicit `podman pull`.
-  Pull and start stay separate, visible actions.
-
-Re-enabling means adding `[Install] WantedBy=default.target` and reloading.
-`ts6-data.volume` is a normal pool-backed bind volume, so a start without the
-pool skips both units instead of writing to the root filesystem.
-
-### The rootful exception: globalping-probe
-
-The probe needs rootful Podman, which is why DR-051 left the warp scripts
-manual: a user-scoped job cannot ask for a sudo password, and the allocator
-deliberately has no privilege escalation.
-`config/quadlet/globalping-probe.container` moves the probe to the system
-manager instead, and `deploy-system.sh` installs it — this is the one example
-that is deployed rather than described:
-
-- copied to `/etc/containers/systemd/` (the system Quadlet directory, not the
-  user one), then `daemon-reload` and `systemctl enable --now`; the unit is
-  `WantedBy=multi-user.target` and `Restart=always`, an enabled service and not
-  a job;
-- installed as root, and **re-installed on every run**: the repository is the
-  source of truth for the file, `/etc` is not storage, and `/etc` is one copy
-  per ostree deployment, so a rollback can restore an older one. A re-deploy is
-  quiet when the file already matches and says `installed` when it did not. The
-  only reasons to withhold anything are a missing `podman` and a hand-made
-  `globalping-probe` container owning the name: the unit is still installed,
-  the *start* is skipped, and the message says what to remove;
-- the adoption token lives in `/etc/globalping-probe/token.env`, root-owned
-  `0600` inside a `0700` directory, read with `EnvironmentFile=-` so an
-  anonymous probe needs no token. `deploy-system.sh` seeds it from
-  `config/globalping-probe/token.env.example` once and never overwrites it, so a
-  pasted token survives every deploy and no secret is ever in git.
-
-The older spelling, `/etc/globalping-probe.env`, is gone: a bare `/etc/<name>.env`
-mixes one service's secret into the system-wide `/etc` namespace with no
-directory of its own to carry its mode.
-
-With the unit installed, the `sudo podman container start globalping-probe` line
-leaves the warp scripts and the probe needs no DAG job at all;
-`oracle-<host>-containers-poc` no longer contains the step. The legacy
-`bin/-warp-*.sh` scripts keep their own `sudo` start until the unit is installed
-on a host; neither deploy script touches them, because they are the rollback
-path.
-
-The deploy itself is split in two because the halves differ in privilege and in
-idempotency: `deploy.sh` is the **user** half and never calls sudo, while
-`deploy-system.sh` runs as root, owns everything under `/etc`, and treats a
-re-run as a re-install. A user-scoped script that needs root is how the probe
-ended up manual in the first place.
+The system half of the pool is **generated, not checked in**, and it is another
+repository's: `~/agentcontainer` holds the declaration, the renderer and the
+root deploy that installs the rendered tree (DR-061). The allocator manifest
+below stays this tree's, and it remains the shutdown step chain and the
+testable schema while the legacy pool is drained; the new object-storage layer
+does not carry this boot/shutdown chain at all.
 
 ## Ordering: dependency trees, not wait barriers
 
@@ -522,16 +368,12 @@ live-host claim; the current working container has no `systemd`, `podman`,
 | candidate | new shape | evidence | verdict |
 | --- | --- | --- | --- |
 | `bin/upkeep-local/podman-build.sh` | `podman-build` steps | serial order and stop-on-failure tested; plan shows 3 steps | promoted into `jobs.json`; the script stays as rollback |
-| `bin/-start-syncthing.sh` | `config/quadlet/syncthing.*`, and the `syncthing` job now starts the unit | Quadlet source at `19c75a78`: `Type=bind` validates the device and adds a mount edge | promoted; needs one live Quadlet run |
-| `bin/-start-transmission.sh` | `config/quadlet/transmission.*`, same job shape | same | promoted; needs one live Quadlet run |
 | `bin/upkeep-remote/oracle-services.sh` | `oracle-*-services` steps | remote steps run in one SSH connection | promoted; still needs one live SSH run |
 | `bin/upkeep-remote/oracle-containers.sh` | `oracle-*-containers` steps | same | promoted; still needs one live SSH run |
 | `bin/upkeep-remote/oracle-network.sh` | stays a script | `printf \| sudo tee` pipeline | keep |
 | `bin/upkeep-remote/oracle-swap.sh` | stays a script | genuine state comparison | keep |
 | `bin/-upkeep-act-logs.sh` | stays a script | move + zstd + `xdg-user-dir` | keep |
 | `bin/-ssh-upkeep.sh` | stays a script, now atomic and pool-gated | unmounted refuses; both phones render; a rerun is byte-identical; a missing `ip.json` keeps the old config and leaves no temp file | keep |
-| `bin/-ts6.sh` | `config/quadlet/ts6.*`, disabled | no `[Install]`, `Pull=never`, pool-backed bind volume | declared, not installed; needs one live `daemon-reload` to prove generation |
-| `globalping-probe` (rootful) | `config/quadlet/globalping-probe.container` | system scope, `WantedBy=multi-user.target`, token in a `0600` root file; the POC step was deleted; `deploy-system.sh` re-installs the unit and only withholds the start when a hand-made container owns the name | deployed by `deploy-system.sh`; removes the sudo gate DR-051 recorded |
 | `bin/-archive/-upkeep-ipv6.sh` | parked | bashisms under a `#!/bin/sh` shebang; needs a key the backend does not pass | archived |
 | `bin/-archive/-upkeep-workspace.sh` | parked | superseded by `~/agentcontainer/datalakehouse/`; a `find -o` precedence bug | archived |
 | `bin/-archive/-bc-yt-dlp.sh`, `-nat-pmp.py`, `-nat-pmp2.py` | parked | not maintenance work | archived |
@@ -597,13 +439,10 @@ already excludes, with a README that explains each one.
 - No generic post-step verification kind. The mount job uses `findmnt` as its
   second step; `umount` and `luksClose` fail on their own, and a dedicated
   "now it is gone" check is a follow-up.
-- No automatic installation of the **user** Quadlet units: `deploy.sh` does not
-  install `config/quadlet/*.container`, and the `crypttab/fstab` examples are
-  reference copies. The **system** half is installed: `deploy-system.sh` renders
-  `config/quadronegro/pool.json` and installs the pool units, the close pass, the
-  cryptsetup drop-ins and the managed blocks, and it installs the rootful
-  `globalping-probe` unit with its seeded token file, because that probe cannot be
-  a user unit at all. Both are installed but neither is enabled or started.
+- No container or system-scope deployment here. The Quadlet units, the pool
+declaration and renderer and the root deploy are `~/agentcontainer`'s subject
+(DR-061); this tree keeps only the allocator manifests, including the legacy
+pool's boot/shutdown chain, until that pool is drained.
 - No credential provisioning, no TPM/clevis, and no change to the documented
   threat model.
 - No volume schema in the allocator: Quadlet owns volumes, as the mapping note

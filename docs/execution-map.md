@@ -133,8 +133,6 @@ exactly what the `case "$-" in *i*)` gates protect (DR-017).
 | `bin/upkeep_cmd.py` | imported by both executors, never a command | 0 | pure command and unit-name construction (DR-052) | per job |
 | `bin/upkeep_asserts.py` | imported by the allocator, never a command | 0 | pure typed checks: paths, mount points, commands, block devices, credentials, environment (draft) | per job preflight |
 | `bin/upkeep_steps.py` | called by the allocator or `upkeep-run-one`, never sourced | 0 at shell startup; one process per step, one `ssh` for a remote list | serial argv execution, `step N/M` logs, `allow_failure`, deferred `${CREDENTIALS_DIRECTORY}` (draft) | per job |
-| `config/quadronegro/*.example` | read by the administrator, never sourced | 0 | none — data only; uninstalled systemd unlock/mount examples (draft) | n/a |
-| `config/quadlet/*.volume`, `*.container` | read by Quadlet when installed, never sourced | 0 | none — data only; uninstalled container/volume definitions (draft) | n/a |
 | `tests/upkeep-poc/run.sh` | command, never sourced | 0 at shell startup; one fake-tool process per step | writes only to its `mktemp` directory; exercises the POC schema (draft) | by hand |
 | `bin/upkeep_systemd_exec.py` | called by the allocator | 0 at shell startup; one `systemd-run` per job | starts one transient user unit, caps runtime, propagates rc (DR-052) | per job |
 | `bin/upkeep_journal_follow.py` | pane command, never sourced | 0 at shell startup; one `journalctl` poll per pane | follows a unit's journal and exits when the unit dies (DR-052) | per job pane |

@@ -4,7 +4,7 @@ type: architecture-design
 status: draft
 title: "Dotfiles — Termux viability check for the orchestration research"
 parent: index
-references: [index, design, execution-map, decision-log, research-overview, research-guards, research-files-volumes, research-upkeep-mapping]
+references: [index, design, execution-map, decision-log, research-overview, research-guards, research-upkeep-mapping]
 ---
 
 # Dotfiles — Termux viability check for the orchestration research
@@ -16,8 +16,7 @@ on it rather than ARM64-Linux assumptions. It is a host filter over the existing
 research, not a new design: nothing under `profile.d/`, `bin/`,
 `config/` or the manifest was changed for it, and every verdict below says what
 would have to be built, reused, changed or dropped. The upstream documents are
-[the overview](overview.md), [guards and steps](guards-and-steps.md),
-[files and volumes](files-and-volumes.md) and
+[the overview](overview.md), [guards and steps](guards-and-steps.md) and
 [the upkeep mapping](upkeep-mapping.md); the current system is described in
 [the systems reference](../system.md) and [the design](../design.md).
 
@@ -212,7 +211,7 @@ the index. Every layer the research builds on is missing, so the bind-backed
 volume on the external disk has no meaning: the SD card is a FUSE view whose
 lifecycle belongs to Android, `os.path.ismount` is the only usable check, and
 `RequiresMountsFor=` has nothing to order against even in principle. The
-shutdown chain in [files and volumes](files-and-volumes.md) ("container →
+shutdown chain in `~/agentcontainer`'s files-and-volumes note ("container →
 volume → mount → device") cannot be expressed at all.
 
 ### 4.3 The systemd executor and the journal follower

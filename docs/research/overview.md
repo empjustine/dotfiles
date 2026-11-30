@@ -4,7 +4,7 @@ type: architecture-design
 status: draft
 title: "Dotfiles — prior-art research: declarative upkeep"
 parent: index
-references: [index, design, decision-log, research-guards, research-files-volumes, research-upkeep-mapping]
+references: [index, design, decision-log, research-guards, research-upkeep-mapping]
 ---
 
 # Dotfiles — prior-art research: declarative upkeep
@@ -15,8 +15,7 @@ It records the prior art examined for the next step of the upkeep allocator
 scripts. Nothing in the tree is expected to obey it yet; the status is
 `draft` so a later decision can cite it without rewriting it.
 
-The companion documents are [guards and steps](guards-and-steps.md),
-[files and volumes](files-and-volumes.md), and
+The companion documents are [guards and steps](guards-and-steps.md), and
 [the upkeep mapping](upkeep-mapping.md). The current system is described in
 [the systems reference](../system.md) and [the design](../design.md); the dated
 record log is [the decision records](../decisions/README.md).
@@ -112,10 +111,10 @@ treated as a dependency.
 | document | what it holds |
 | --- | --- |
 | [guards and steps](guards-and-steps.md) | conditions, asserts, exec predicates, and command-sequence prior art |
-| [files and volumes](files-and-volumes.md) | `tmpfiles.d`, Kubernetes PVCs, Podman PVC-shaped volumes, Quadlet, out-of-home storage and recovery |
 | [upkeep mapping](upkeep-mapping.md) | the concrete mapping, proposed schemas, reuse/build lists, pitfalls and validation |
-| [pool audit](quadronegro-at-home-audit.md) | verified findings for the Btrfs RAID1, Infisical and udisks setup under `~/unraid-at-home/`; includes the single-filesystem correction |
-| [pool design](quadronegro-at-home-design.md) | candidate secret, mount, Quadlet and shutdown design derived from that audit |
+
+The workload, container and pool findings this research produced now live in
+`~/agentcontainer` (DR-061).
 
 ## Status
 
@@ -127,12 +126,7 @@ been made. A future DR would need to pick:
 - whether upkeep owns a volume schema or delegates volumes entirely to Quadlet
   and `podman kube play`;
 - whether a non-systemd host is ever a target that needs a tmpfiles subset;
-- whether any exec predicate is retained, and with which exit-code contract;
-- whether the quadronegro lifecycle moves to system units and the allocator gains
-  credentials, steps and asserts, or stays script-wrapped (see the
-  [pool audit](quadronegro-at-home-audit.md),
-  [pool design](quadronegro-at-home-design.md) and
-  [availability register](quadronegro-availability-and-threats.md)).
+- whether any exec predicate is retained, and with which exit-code contract.
 
 ## What this is not
 

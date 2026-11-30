@@ -5,8 +5,8 @@
 # Termux-only scaffolding: the Termux:Widget script directories plus the
 # two ~/.shortcuts/tasks background task scripts (sshd restart, ip.json
 # refresh). Everything is idempotent; non-Termux hosts skip the Termux
-# branch entirely. This is the **user** half: nothing here calls sudo. The root
-# half lives in deploy-system.sh.
+# branch entirely. This is user scope only: nothing here calls sudo, and the
+# container and system scope belong to `~/agentcontainer` (DR-061).
 
 set -x
 
@@ -95,12 +95,4 @@ if [ "$TERMUX" -eq 0 ] && command -v tmux >/dev/null 2>&1 \
 	systemctl --user daemon-reload
 	systemctl --user enable --now tmux-fg.service tmux-bg.service tmux-upkeep.timer
 	unset unit units config
-fi
-
-# The system half of the deploy is a separate flow, on purpose: it writes to
-# /etc and asks the system manager to act (rootful Podman for the probe, the
-# pool mount, the system users), so it runs as root and this script never calls
-# sudo. Re-deploying that half re-installs every file it owns (DR-051).
-if [ "$TERMUX" -eq 0 ] && [ -x "${DOTFILES:-$HOME/dotfiles}/deploy-system.sh" ]; then
-	printf '%s\n' "deploy: system scope is separate; run sudo ${DOTFILES:-$HOME/dotfiles}/deploy-system.sh"
 fi

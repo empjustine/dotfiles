@@ -46,7 +46,7 @@ const SNIPPET_DIRS = ['profile.d'];
 const HEADER_WINDOW = 16;
 
 /** Loose files that must have a row there too. */
-const INVENTORY_FILES = ['src-dotfiles.sh', 'deploy.sh', 'deploy-system.sh', 'config/quadronegro/pool.json', 'config/quadronegro/README.md', 'bin/quadronegro-render.py', 'tests/deploy-system/run.sh', 'lint.sh', 'embed.mjs', 'unembed.mjs', 'docs/spec-check.mjs'];
+const INVENTORY_FILES = ['src-dotfiles.sh', 'deploy.sh', 'lint.sh', 'embed.mjs', 'unembed.mjs', 'docs/spec-check.mjs'];
 
 /**
  * Docs held to the 'no path that no longer exists' rule: the normative pair

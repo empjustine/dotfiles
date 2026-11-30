@@ -1,7 +1,6 @@
 #!/bin/sh
 # lint.sh — the repository gate: shfmt + shellcheck over *.sh/*.bash,
-# `zsh -n` over *.zsh, the documentation gate (docs/spec-check.mjs), then
-# the system deploy harness (tests/deploy-system/run.sh) and the
+# `zsh -n` over *.zsh, the documentation gate (docs/spec-check.mjs), then the
 # declarative-upkeep POC harness (tests/upkeep-poc/run.sh).
 # Everything lands in report.txt, truncated per run (DR-034, DR-042).
 
@@ -43,17 +42,6 @@ if command -v node >/dev/null 2>&1; then
 	node "${repo}/docs/spec-check.mjs" "${repo}" >>report.txt 2>&1 || status=1
 else
 	printf '%s\n' "spec-check: skipped — node not found (the docs gate is mandatory)" >>report.txt
-	status=1
-fi
-
-# System deploy gate (deploy-system.sh, config/quadronegro/README.md): the same
-# script the host runs, staged on a prefix with fake systemctl/podman/sysusers/
-# tmpfiles, so the rendered units, the block merges and the idempotent re-install
-# rule are checked here rather than on the host that owns the disks.
-if command -v python3 >/dev/null 2>&1; then
-	sh "${DOTFILES:-$HOME/dotfiles}/tests/deploy-system/run.sh" >>report.txt 2>&1 || status=1
-else
-	printf '%s\n' "deploy-system: skipped - python3 not found (the renderer gate is mandatory)" >>report.txt
 	status=1
 fi
 

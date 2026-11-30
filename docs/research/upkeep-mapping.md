@@ -4,7 +4,7 @@ type: architecture-design
 status: draft
 title: "Dotfiles — prior-art research: upkeep mapping"
 parent: index
-references: [index, system, design, execution-map, decision-log, research-overview, research-guards, research-files-volumes]
+references: [index, system, design, execution-map, decision-log, research-overview, research-guards]
 ---
 
 # Dotfiles — prior-art research: upkeep mapping
@@ -192,7 +192,8 @@ Rules:
 
 ## Recovery and shutdown, in one page
 
-The detailed evidence is in [files and volumes](files-and-volumes.md).
+The detailed evidence for the container/mount/device chain is in `~/agentcontainer`'s
+files-and-volumes note (DR-061); it is no longer part of this tree.
 
 - Containers: Quadlet's generated unit uses `podman run --replace --rm`,
   `ExecStop`/`ExecStopPost` with `podman rm -v -f -i`, and `KillMode=mixed`.

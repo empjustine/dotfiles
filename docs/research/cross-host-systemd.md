@@ -4,7 +4,7 @@ type: architecture-design
 status: draft
 title: "Cross-host systemd and distributed management"
 parent: index
-references: [index, research-overview, research-upkeep-mapping, research-multi-uid-access, research-termux-orchestration, decision-log]
+references: [index, research-overview, research-upkeep-mapping, research-termux-orchestration, decision-log]
 ---
 
 # Cross-host systemd and distributed management

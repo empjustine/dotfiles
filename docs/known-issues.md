@@ -4,7 +4,7 @@ type: working-list
 status: active
 title: "Dotfiles — known documentation issues"
 parent: index
-references: [goal, system, design, execution-map, decision-log, research-quadronegro-gaps]
+references: [goal, system, design, execution-map, decision-log]
 ---
 # Dotfiles — Known Documentation Issues
 
@@ -21,22 +21,5 @@ edits. Status values: **open**, **partial** (partly fixed), **resolved**.
 *(empty — the 2026-09-17 batch of findings was fixed and recorded in
 DR-034/DR-035; see the git history for the removed entries.)*
 
-## Narrower lists
-
-Not every documentation gap belongs here. When one subject has enough gaps to
-need a corpus read, they get their own working list, and that list carries the
-same three statuses and the same removal rule as this one:
-
-- **The quadronegro pool** —
-  [quadronegro-gap-register.md › Quadronegro gap
-  register](research/quadronegro-gap-register.md#quadronegro-gap-register)
-  holds what the pool corpus (three notes, four DRs, the artifacts) is missing,
-  ambiguous about, over-defines, or states in two ways at once.
-  [Its "How to read an entry"
-  section](research/quadronegro-gap-register.md#how-to-read-an-entry) carries the
-  status rules, which are this file's. It is the reason this file stays empty:
-  the pool's gaps are not documentation drift in this set, they are a subject
-  this set does not cover yet.
-
-A gap found here that turns out to be a subject in its own right belongs in the
-narrower list, with a one-line pointer left here only while the subject is new.
+A gap in a subject this set does not cover belongs to that subject's own working
+list in `~/agentcontainer`, not here.
