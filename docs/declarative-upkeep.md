@@ -12,7 +12,7 @@ references: [research-overview, research-guards, research-upkeep-mapping, resear
 This document describes the **proof of concept** built from the research notes
 in [research/overview.md](research/overview.md). It adds `argv: string[][]`, `assert`,
 `credentials` and `phase` to the upkeep manifest and adds declarative
-replacements for the quadronegro lifecycle and for the composite scripts in
+replacements for the composite scripts in
 `bin/upkeep-*`. Nothing here is installed, enabled or selected by default, and
 the old scripts stay on disk as rollback material. Four of them were edited
 rather than replaced, because they carried defects that a declarative wrapper
@@ -139,76 +139,14 @@ status` flow with a read-only machine identity and a refresh job; that
 provisioning is **not** part of this proof of concept. The acknowledged
 privileged-local-access boundary does not change.
 
-## The quadronegro manifest
+## The pool manifest is deleted
 
-The component name is a decision, not a style: the pool's naming record (in
-`~/agentcontainer`, d260) reserves `unraid` for the `X-at-home` meme and names
-the pool `quadronegro` — one word, because systemd escapes `-` as `\x2d` in
-path-derived unit names. Everything below follows that spelling, including
-`/var/mnt/quadronegro`.
-
-`config/upkeep/quadronegro.json` models the storage as **one Btrfs filesystem with
-three encrypted member devices**, not as four independent volumes. It follows
-the correction in the pool audit (in `~/agentcontainer`): unlock every
-member, mount the filesystem once, stop writers before touching the mount,
-unmount first, then close each mapping.
-
-| job | phase | what it replaces |
-| --- | --- | --- |
-| `quadronegro-unlock-members` | boot | the member-unlock loop in `10-unlock.sh` / `20-unlock-cryptsetup.sh`, with explicit `cryptsetup luksOpen` and no udisks daemon |
-| `quadronegro-mount` | boot | the `findmnt` / `udisksctl mount` fallback; one `mount UUID=<fs>` plus a `findmnt` check |
-| `quadronegro-start-writers` | boot | the container start in `-start-syncthing.sh` / `-start-transmission.sh`; Quadlet owns the units |
-| `quadronegro-stop-writers` | shutdown | the broad `podman pod/container stop --all` sweep; only the declared units, then `sync` |
-| `quadronegro-unmount` | shutdown | the repeated `udisksctl unmount` sweeps; `sync`, then one explicit `umount` |
-| `quadronegro-lock-members` | shutdown | the repeated `udisksctl lock` sweeps; one `cryptsetup luksClose` per member, then `sync` |
-
-The "fourth" UUID (`a95e1c63-...`) is the filesystem/mount UUID, not a member.
-The `open-by-uuid/` symlink in git history and the older `open.sh` mount that UUID,
-while `luks2-by-uuid/` lists the LUKS members. The tree also carries a
-`545db2db-...` member that the current scripts do not unlock; the live
-inventory must decide whether it is a live member or stale history, with
-`cryptsetup isLuks`. The manifest therefore mounts with
-`mount UUID=a95e1c63-...` — one mount for the one Btrfs filesystem — and
-asserts that the filesystem device exists before it starts.
-
-The mount point is the stable `/var/mnt/quadronegro`; the current scripts and the
-udisks fallback use `/run/media/<user>/<uuid>`. Installing the fstab example
-changes only the mount path, not the filesystem contents, so the Quadlet bind
-sources under `/var/mnt/quadronegro` reach the same data as the old
-`/run/media/<user>/<uuid>` paths.
-
-`~/unraid-at-home/DECLARATIVE.md` carries the same mapping for that
-repository, records the `open-by-uuid`/`luks2-by-uuid` evidence and leaves
-every script in place as rollback material.
-
-### Why `/var/mnt/quadronegro` and not `/run/media/quadronegro`
-
-On Fedora atomic (Silverblue, Bazzite) the root is a read-only composefs
-image: `/usr` is read-only, `/etc` and `/var` are writable and persistent,
-and `/run` is a tmpfs. A system mount unit can create its mount point on
-either path (systemd calls `mkdir_p_label` before mounting), so
-`/run/media/quadronegro` is not broken. It is still the wrong home for persistent
-shared data: every `/run` directory is recreated at boot, so ownership, mode,
-SELinux label and export roots are boot-local; `/run/media` is the udisks
-namespace; and `/var` is a real subvolume that survives updates. `/etc/fstab`
-and `/etc/crypttab` are honored on atomic hosts, so the mount can be declared
-without a `/usr` change; only packages such as `cryptsetup`, `nfs-utils` or
-`acl` need `rpm-ostree install` (or a container).
-
-The per-workload access model that follows from this (per-uid read-only and
-read-write views, rootless Podman, NFS/SFTP and the `systemd-homed`
-question) is analysed in the multi-uid data-access note in `~/agentcontainer`.
-
-The manifest is an allocator-owned alternative, not a replacement for
-systemd's own lifecycle. For unattended boot, the system manager should own the
-unlock and mount.
-
-The system half of the pool is **generated, not checked in**, and it is another
-repository's: `~/agentcontainer` holds the declaration, the renderer and the
-root deploy that installs the rendered tree (DR-061). The allocator manifest
-below stays this tree's, and it remains the shutdown step chain and the
-testable schema while the legacy pool is drained; the new object-storage layer
-does not carry this boot/shutdown chain at all.
+The declarative pool manifest and its job chain are gone: the point-of-concept
+pool deploy was withdrawn, and the replacement object store has no boot or
+shutdown chain to model. The allocator's schema is exercised by
+`config/upkeep/declarative-poc.json` and its host-neutral harness; the legacy
+`bin/-start-*.sh` scripts remain the rollback path for the mount and the pool
+path stays `/var/mnt/quadronegro` on the host.
 
 ## Ordering: dependency trees, not wait barriers
 
@@ -323,19 +261,10 @@ accident.
 Read-only inspection:
 
     python3 bin/upkeep-everything-2.py plan --manifest config/upkeep/declarative-poc.json
-    python3 bin/upkeep-everything-2.py plan --manifest config/upkeep/quadronegro.json
-    python3 bin/upkeep-everything-2.py plan --phase shutdown --manifest config/upkeep/quadronegro.json
 
 Execution uses the same allocator and backends:
 
     python3 bin/upkeep-everything-2.py run podman-build-poc --local --manifest config/upkeep/declarative-poc.json
-    python3 bin/upkeep-everything-2.py run quadronegro-mount --local --manifest config/upkeep/quadronegro.json
-
-The quadronegro jobs require live block devices, a mounted `/var/mnt/quadronegro`,
-passwordless `sudo -n`, and (for the systemd backend) user credentials. With
-`--local` they fail closed at the first missing assert or credential; that is
-the intended dry-run substitute. There is no execution path that accepts
-credentials without systemd.
 
 The proof-of-concept harness is host-neutral and uses fake tools:
 
@@ -378,9 +307,6 @@ live-host claim; the current working container has no `systemd`, `podman`,
 | `bin/-archive/-upkeep-workspace.sh` | parked | superseded by `~/agentcontainer/datalakehouse/`; a `find -o` precedence bug | archived |
 | `bin/-archive/-bc-yt-dlp.sh`, `-nat-pmp.py`, `-nat-pmp2.py` | parked | not maintenance work | archived |
 | `bin/-upkeep-everything.sh` | `upkeep-everything-2.py` | the existing allocator | already replaced |
-| quadronegro unlock and mount | `config/upkeep/quadronegro.json` boot jobs | plans cleanly; asserts and credential rules tested | host-blocked |
-| quadronegro shutdown | `stop-writers` -> `unmount` -> `lock-members` | lifecycle test proves the order | host-blocked; systemd should own final authority |
-| quadronegro secrets | `credentials` + `LoadCredentialEncrypted` | fail-closed and deferred path tested | host-blocked; no machine identity yet |
 
 Two host filters bound the claim. The Termux note
 [termux-orchestration](research/termux-orchestration.md) re-runs the hypotheses
@@ -475,19 +401,6 @@ pool's boot/shutdown chain, until that pool is drained.
   They are one manager and one ordering edge, but they re-implement the runtime
   directory, the store and the container command line — the "custom shenanigans"
   that declarative rendering exists to remove.
-- **The shutdown lock is interim.** A root `quadronegro-inhibit.service` holds a
-  `systemd-inhibit --what=shutdown:sleep --mode=block` for as long as the pool is
-  mounted (`BindsTo=` the mount, no `[Install]`). It is deliberately blunt: it
-  names no writer, and while it is up the graphical power-off *and* the physical
-  power button are refused. Under A it moves to where it belongs, one per writer,
-  taken by the writer's own `ExecStart` — `systemd-inhibit` is an exec wrapper, so
-  the lock's lifetime is the container's and no unit exists for it at all.
-- **The close pass is the controlled path's veto.** `quadronegro-parked.target`
-  `Requires=` the park service, so a member that will not close fails the
-  transition and leaves the operator in the pool state with the mappings intact,
-  instead of "parking" over a busy mapper. No unit can veto a shutdown
-  transaction, so a refusal is only possible *before* one is enqueued.
-
 ### Four questions the proof of concept has already answered
 
 They are written down here because the records that will own them do not exist
@@ -521,14 +434,12 @@ yet.
 
 Still open: whether `allow_failure` survives or idempotent verbs remove the
 need; whether remote steps keep the one-SSH transport; whether credentials are
-user or system credentials; whether the quadronegro lifecycle moves to system
-units with the allocator keeping only maintenance jobs; and how a user-scoped
-unit can be ordered after a system mount at all (see *Ordering: dependency
+user or system credentials; how a user-scoped unit can be ordered after a system mount at all (see *Ordering: dependency
 trees, not wait barriers* — `RequiresMountsFor=` names a unit in the same
 manager, so a user unit can never see `var-mnt-quadronegro.mount`).
 
 The records to write, in the order the work needs them: the manifest schema,
-assert-versus-condition, the idle contract, the pool place, the rootful probe,
+assert-versus-condition, the idle contract, the rootful probe,
 `warp-off` as a join, the scripts that stay scripts, and shutdown precedence.
 The proof of concept exists to make those choices testable, not to pre-empt
 them; the five bullets above are the part it did settle.

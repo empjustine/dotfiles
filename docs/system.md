@@ -53,7 +53,6 @@ src-dotfiles.sh ── DOTFILES_SOURCED re-entrancy guard (DR-027)
 | `config/tmux/tmux.conf` | server options for both profiles: `update-environment` list refreshed from the attaching client (DR-048) |
 | `config/upkeep/jobs.json` | the maintenance DAG: `argv` jobs, optional dependencies/resources, full SSH hosts, and top-level `defaults` for timeout/retries (DR-049, DR-051, DR-053) |
 | `config/upkeep/declarative-poc.json` | the test fixture for the allocator: `-poc` copies of the build, local containers and verb-only Oracle jobs, typed `assert` and phases (draft) |
-| `config/upkeep/quadronegro.json` | proof-of-concept quadronegro lifecycle: unlock members, mount once, stop writers, unmount, close members, with `credentials` and `assert` (draft; the pool's naming record is `~/agentcontainer`'s d260) |
 | `bin/upkeep-everything-2.py` | allocator: expands `${host}` fan-out, validates the graph, evaluates typed asserts, then schedules ready jobs by FIFO ticket and resource tokens across the four systemd/tmux backends; also validates `argv` as a list of argv lists, `allow_failure` step numbers, `credentials` and `phase` (DR-051, DR-052, DR-053) |
 | `bin/upkeep_cmd.py` | shared command builder and transient unit-name helper for both executors (DR-052) |
 | `bin/upkeep_asserts.py` | typed precondition checks for `assert`: path, mount point, command, block device, credential and environment (draft) |

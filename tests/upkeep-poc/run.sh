@@ -304,18 +304,6 @@ else
 	fail "declarative-poc.json does not plan"
 fi
 expect_grep 'podman-build-poc' "$tmp/poc" "the build steps are present"
-if allocator plan --manifest "$root/config/upkeep/quadronegro.json" >"$tmp/quadronegro" 2>&1; then
-	pass "quadronegro.json plans"
-else
-	fail "quadronegro.json does not plan"
-fi
-expect_grep 'quadronegro-unlock-members' "$tmp/quadronegro" "the unlock job is present"
-expect_grep 'credentials: ' "$tmp/quadronegro" "plan shows credential IDs"
-expect_grep 'luks-3ddf2a7e-ca8a-42a7-be96-27cbdf1ca49b' "$tmp/quadronegro" "the member credential ID is visible"
-expect_no_grep 'credstore.encrypted' "$tmp/quadronegro" "plan never prints credential sources"
-expect_grep 'mount UUID=a95e1c63-2126-4d6c-b682-7dfbc2d1b631' "$tmp/quadronegro" "the mount uses the filesystem UUID"
-expect_grep 'block_device_exists(a95e1c63' "$tmp/quadronegro" "the filesystem device is asserted"
-
 # --- the shape contract rejects drift ------------------------------------
 # A reference shape is only useful if malformed variants fail loudly.
 reject_shape() {

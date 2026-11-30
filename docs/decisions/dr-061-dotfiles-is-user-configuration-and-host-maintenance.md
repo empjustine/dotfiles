@@ -66,3 +66,11 @@ references: [dr-059, dr-060, dr-046]
 - **Executed:** 2026-11-29. The moved files are gone, this tree's documentation
   gate and allocator harness pass, and the destination's spec gate and deploy
   harness pass there.
+
+## Amendment
+
+**2026-11-30.** The legacy pool's manifest and its job chain
+(`config/upkeep/quadronegro.json`) are deleted. The allocator still stays whole,
+but the pool chain is no longer part of it: the declarative pool deploy was
+withdrawn, and the new object store has no boot/shutdown chain. The legacy
+`bin/-start-*.sh` scripts remain the rollback path for the mount.
